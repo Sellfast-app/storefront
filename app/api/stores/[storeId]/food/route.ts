@@ -1,6 +1,7 @@
 // app/api/stores/[storeId]/food/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { isMockFoodStorefront, mockStorefrontFoodItems } from "@/lib/storefront-mock";
+import { foodBranchProducts, type BranchId } from "@/lib/branch-preview";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL;
 
@@ -26,11 +27,14 @@ export async function GET(
     }
 
     if (isMockFoodStorefront(storeId)) {
+      const mockItems = branchId === "all" || branchId === "main" || branchId === "lagos"
+        ? foodBranchProducts(branchId as BranchId | "all")
+        : mockStorefrontFoodItems;
       return NextResponse.json(
         {
           status: "success",
           message: "OK",
-          data: mockStorefrontFoodItems.map((item) => ({ ...item, storeId })),
+          data: mockItems.map((item) => ({ ...item, storeId })),
         },
         { headers: NO_STORE_HEADERS }
       );

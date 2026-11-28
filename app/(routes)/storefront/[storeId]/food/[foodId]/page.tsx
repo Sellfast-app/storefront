@@ -21,6 +21,7 @@ import { AddOnGroup, AddOnOption, BundleConfig, FoodItem, Portion } from "@/lib/
 import { getFoodCardPrice } from "@/lib/foodPricing";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatStoreCurrency } from "@/lib/currency";
+import { currentBranchSelection } from "@/lib/branch-preview";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -136,7 +137,9 @@ function Page() {
       setIsLoading(true);
       setError(null);
       try {
-        const response = await fetch(`/api/stores/${storeId}/food/${foodId}`, {
+        const branchId = currentBranchSelection(storeId);
+        const branchQuery = branchId ? `?branch_id=${encodeURIComponent(branchId)}` : "";
+        const response = await fetch(`/api/stores/${encodeURIComponent(storeId)}/food/${encodeURIComponent(foodId)}${branchQuery}`, {
           cache: "no-store",
         });
         if (!response.ok) throw new Error("Failed to fetch food item");
@@ -173,7 +176,9 @@ function Page() {
     const fetchRelated = async () => {
       if (!storeId) return;
       try {
-        const response = await fetch(`/api/stores/${storeId}/food`, {
+        const branchId = currentBranchSelection(storeId);
+        const branchQuery = branchId ? `?branch_id=${encodeURIComponent(branchId)}` : "";
+        const response = await fetch(`/api/stores/${encodeURIComponent(storeId)}/food${branchQuery}`, {
           cache: "no-store",
         });
         if (!response.ok) return;
