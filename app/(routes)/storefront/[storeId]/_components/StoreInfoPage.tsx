@@ -40,6 +40,8 @@ interface StoreInfo {
     twitter?: string;
     x?: string;
     storefront_footer_image?: string;
+    storefront_about_us?: string;
+    storefront_return_policy?: string;
   };
 }
 
@@ -592,21 +594,13 @@ export default function StoreInfoPage({ kind }: { kind: PageKind }) {
           ) : kind === "about" ? (
             <div className="space-y-5 text-sm leading-7 text-[#5F665D] md:text-base">
               <p>
-                {store?.store_description ||
+                {store?.metadata?.storefront_about_us?.trim() || store?.store_description ||
                   `${storeName} is a Swiftree-powered retail storefront built to make shopping simple, secure, and convenient.`}
-              </p>
-              <p>
-                Browse available products, add items to your cart, and complete checkout directly from this storefront.
               </p>
             </div>
           ) : (
-            <div className="space-y-5 text-sm leading-7 text-[#5F665D] md:text-base">
-              <p>
-                Returns and exchanges are handled by {storeName}. Please contact the store as soon as possible if there is an issue with your order.
-              </p>
-              <p>
-                Items must be unused, in their original condition, and reported within the return window communicated by the store.
-              </p>
+            <div className="whitespace-pre-wrap text-sm leading-7 text-[#5F665D] md:text-base">
+              {store?.metadata?.storefront_return_policy?.trim() || `Returns and exchanges are handled by ${storeName}. Please contact the store as soon as possible if there is an issue with your order.\n\nItems must be unused, in their original condition, and reported within the return window communicated by the store.`}
             </div>
           )}
         </div>

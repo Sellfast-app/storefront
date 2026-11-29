@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import Logo from "@/components/svgIcons/Logo";
+import VendorTermsSection from "../_components/VendorTermsSection";
 
 const Section = ({
   title,
@@ -71,6 +72,7 @@ export default async function CustomerTermsPage({
         </div>
 
         <div className="space-y-12 pt-10">
+          <VendorTermsSection storeId={storeId} />
           <section className="space-y-4 text-sm leading-7 text-[#5F665D] md:text-base">
             <p>
               Welcome to Swiftree! These Terms of Use govern your experience
