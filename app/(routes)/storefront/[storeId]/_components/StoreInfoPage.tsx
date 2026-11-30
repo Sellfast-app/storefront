@@ -25,6 +25,7 @@ interface StoreInfo {
   store_name: string;
   store_description?: string;
   business_type?: string;
+  vendor_whatsapp_number?: string;
   logo?: string | null;
   banner?: string | null;
   metadata?: {
@@ -41,6 +42,7 @@ interface StoreInfo {
     x?: string;
     storefront_footer_image?: string;
     storefront_about_us?: string;
+    storefront_contact_us?: string;
     storefront_return_policy?: string;
   };
 }
@@ -198,7 +200,6 @@ function StoreInfoRetailFooter({
     store?.metadata?.state,
     store?.metadata?.country,
   ].filter(Boolean).join(", ");
-
   return (
     <footer
       className="mt-16 bg-cover bg-center text-white"
@@ -376,6 +377,12 @@ export default function StoreInfoPage({ kind }: { kind: PageKind }) {
     store?.metadata?.state,
     store?.metadata?.country,
   ].filter(Boolean).join(", ");
+  const contactPhone = store?.vendor_whatsapp_number || store?.metadata?.phone;
+  const socialLinks = [
+    { label: "Instagram", href: normalizeExternalUrl(store?.metadata?.instagram) },
+    { label: "Facebook", href: normalizeExternalUrl(store?.metadata?.facebook) },
+    { label: "X", href: normalizeExternalUrl(store?.metadata?.x || store?.metadata?.twitter) },
+  ].filter((item): item is { label: string; href: string } => Boolean(item.href));
 
   const pageTitle =
     kind === "about"
@@ -430,39 +437,37 @@ export default function StoreInfoPage({ kind }: { kind: PageKind }) {
               </div>
             ) : (
               <div className="space-y-5 text-lg text-[#353A40]">
-                <div>
+                {address && <div>
                   <MapPin className="mb-2 h-6 w-6 text-[#2D333A]" />
                   <p className="font-medium">Visit Us</p>
-                  <p className="mt-1 text-base text-[#3F454B]">
-                    {address || "Store address unavailable"}
-                  </p>
-                </div>
+                  <p className="mt-1 text-base text-[#3F454B]">{address}</p>
+                </div>}
 
-                <div>
+                {contactPhone && <div>
                   <Phone className="mb-2 h-6 w-6 text-[#2D333A]" />
                   <p className="font-medium">Call Us</p>
-                  {store?.metadata?.phone ? (
-                    <a
-                      href={`tel:${store.metadata.phone}`}
-                      className="mt-1 block text-base text-[#3F454B] hover:text-[#005B14]"
-                    >
-                      {store.metadata.phone}
-                    </a>
-                  ) : null}
-                </div>
+                  <a href={`tel:${contactPhone}`} className="mt-1 block text-base text-[#3F454B] hover:text-[#005B14]">
+                    {contactPhone}
+                  </a>
+                </div>}
 
-                <div>
+                {store?.metadata?.email && <div>
                   <Mail className="mb-2 h-6 w-6 text-[#2D333A]" />
                   <p className="font-medium">Mail Us</p>
-                  {store?.metadata?.email ? (
-                    <a
-                      href={`mailto:${store.metadata.email}`}
-                      className="mt-1 block text-base text-[#3F454B] hover:text-[#005B14]"
-                    >
-                      {store.metadata.email}
+                  <a href={`mailto:${store.metadata.email}`} className="mt-1 block text-base text-[#3F454B] hover:text-[#005B14]">
+                    {store.metadata.email}
+                  </a>
+                </div>}
+                {socialLinks.length > 0 && <div className="flex flex-wrap gap-4 pt-2 text-sm">
+                  {socialLinks.map((item) => (
+                    <a key={item.label} href={item.href} target="_blank" rel="noreferrer" className="font-medium text-[#005B14] hover:underline">
+                      {item.label}
                     </a>
-                  ) : null}
-                </div>
+                  ))}
+                </div>}
+                {!address && !contactPhone && !store?.metadata?.email && socialLinks.length === 0 && (
+                  <p className="text-base text-[#6B7280]">This store has not added contact details yet.</p>
+                )}
               </div>
             )}
           </div>
@@ -470,70 +475,19 @@ export default function StoreInfoPage({ kind }: { kind: PageKind }) {
           <div>
             <div className="mb-8 flex items-center gap-5">
               <h2 className="shrink-0 text-xl font-bold uppercase tracking-wide text-[#2D333A]">
-                Contact Us Form
+                Message from {storeName}
               </h2>
               <div className="h-px flex-1 bg-[#E2E5E9]" />
             </div>
-
-            <form
-              onSubmit={(event) => event.preventDefault()}
-              className="space-y-6"
-            >
-              <label className="block">
-                <span className="mb-3 block text-base font-medium text-[#343A40]">
-                  Name *
-                </span>
-                <input
-                  type="text"
-                  required
-                  placeholder="Enter full name"
-                  className="h-16 w-full rounded-2xl border border-[#DADDE2] bg-white px-5 text-base outline-none transition placeholder:text-[#C9CED5] focus:border-[#005B14] focus:ring-2 focus:ring-[#005B14]/10"
-                />
-              </label>
-
-              <label className="block">
-                <span className="mb-3 block text-base font-medium text-[#343A40]">
-                  Phone number *
-                </span>
-                <input
-                  type="tel"
-                  required
-                  placeholder="Enter phone number"
-                  className="h-16 w-full rounded-2xl border border-[#DADDE2] bg-white px-5 text-base outline-none transition placeholder:text-[#C9CED5] focus:border-[#005B14] focus:ring-2 focus:ring-[#005B14]/10"
-                />
-              </label>
-
-              <label className="block">
-                <span className="mb-3 block text-base font-medium text-[#343A40]">
-                  Email address *
-                </span>
-                <input
-                  type="email"
-                  required
-                  placeholder="Enter email address"
-                  className="h-16 w-full rounded-2xl border border-[#DADDE2] bg-white px-5 text-base outline-none transition placeholder:text-[#C9CED5] focus:border-[#005B14] focus:ring-2 focus:ring-[#005B14]/10"
-                />
-              </label>
-
-              <label className="block">
-                <span className="mb-3 block text-base font-medium text-[#343A40]">
-                  Message *
-                </span>
-                <textarea
-                  required
-                  placeholder="Tell us what you need"
-                  rows={4}
-                  className="min-h-28 w-full resize-y rounded-2xl border border-[#DADDE2] bg-white px-5 py-4 text-base outline-none transition placeholder:text-[#C9CED5] focus:border-[#005B14] focus:ring-2 focus:ring-[#005B14]/10"
-                />
-              </label>
-
-              <button
-                type="submit"
-                className="inline-flex h-14 min-w-56 items-center justify-center rounded-2xl bg-[#555555] px-8 text-base font-semibold text-white transition hover:bg-[#3F3F3F]"
-              >
-                Send message
-              </button>
-            </form>
+            <div className="min-h-48 whitespace-pre-wrap text-base leading-7 text-[#3F454B]">
+              {isLoading ? (
+                <div className="h-24 animate-pulse rounded bg-[#EEF0F2]" />
+              ) : store?.metadata?.storefront_contact_us?.trim() ? (
+                store.metadata.storefront_contact_us
+              ) : (
+                <p className="text-[#6B7280]">This store has not added a Contact Us message yet.</p>
+              )}
+            </div>
           </div>
         </section>
 
@@ -594,13 +548,13 @@ export default function StoreInfoPage({ kind }: { kind: PageKind }) {
           ) : kind === "about" ? (
             <div className="space-y-5 text-sm leading-7 text-[#5F665D] md:text-base">
               <p>
-                {store?.metadata?.storefront_about_us?.trim() || store?.store_description ||
-                  `${storeName} is a Swiftree-powered retail storefront built to make shopping simple, secure, and convenient.`}
+                {store?.metadata?.storefront_about_us?.trim() ||
+                  "This store has not added an About Us description yet."}
               </p>
             </div>
           ) : (
             <div className="whitespace-pre-wrap text-sm leading-7 text-[#5F665D] md:text-base">
-              {store?.metadata?.storefront_return_policy?.trim() || `Returns and exchanges are handled by ${storeName}. Please contact the store as soon as possible if there is an issue with your order.\n\nItems must be unused, in their original condition, and reported within the return window communicated by the store.`}
+              {store?.metadata?.storefront_return_policy?.trim() || "This store has not added a return policy yet."}
             </div>
           )}
         </div>
