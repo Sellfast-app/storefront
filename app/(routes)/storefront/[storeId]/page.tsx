@@ -1214,7 +1214,11 @@ function V2RetailStorefront({
               {isLoadingProducts ? (
                 <div className="py-20 text-center text-sm text-[#9CA3AF]">Loading products...</div>
               ) : displayProducts.length === 0 ? (
-                <div className="py-16 text-center text-sm text-[#9CA3AF]">No products found.</div>
+                <div className="py-16 text-center text-sm text-[#9CA3AF]">
+                  {currentBranchSelection(storeId) && currentBranchSelection(storeId) !== "all"
+                    ? "No products are available at this branch yet."
+                    : "No products found."}
+                </div>
               ) : (
                 <>
                   <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
@@ -1499,7 +1503,14 @@ function V2FoodStorefront({
                     <ProductSearch value={searchQuery} onChange={setSearchQuery} items={foodSearchItems} />
                   </div>
                 </div>
-                <FoodProductGrid items={visibleItems} isLoading={isLoadingProducts} searchQuery={searchQuery.trim()} />
+                <FoodProductGrid
+                  items={visibleItems}
+                  isLoading={isLoadingProducts}
+                  searchQuery={searchQuery.trim()}
+                  emptyMessage={currentBranchSelection(storeId) && currentBranchSelection(storeId) !== "all"
+                    ? "No food items are available at this branch yet."
+                    : "No food items available right now."}
+                />
                 <FoodItemModal item={searchedFood} open={searchedFood !== null} onOpenChange={open => { if (!open) setSearchedFood(null); }} />
               </div>
             </div>
@@ -2389,6 +2400,7 @@ function Page() {
     }
     const fetchProducts = async () => {
       setIsLoadingProducts(true);
+      setProducts([]);
       try {
         if (isMockRetailStore) {
           setProducts(retailBranchProducts(selectedBranch(storeId)).map((p) => ({ ...p, store_id: storeId })));
@@ -2399,14 +2411,15 @@ function Page() {
         });
         const branchSelection = currentBranchSelection(storeId);
         if (branchSelection) queryParams.set("branch_id", branchSelection);
-        const response = await fetch(`/api/stores/${storeId}/products?${queryParams.toString()}`);
+        const response = await fetch(`/api/stores/${storeId}/products?${queryParams.toString()}`, { cache: "no-store" });
         if (!response.ok) throw new Error("Failed to fetch products");
         const result = await response.json();
-        if (result.status === "success" && result.data) {
-          setProducts((result.data.items || []).filter((product: Product & { branch_available?: boolean }) => product.branch_available !== false));
-        }
+        if (result.status !== "success") throw new Error(result.message || "Failed to fetch products");
+        const items = Array.isArray(result.data?.items) ? result.data.items : [];
+        setProducts(items.filter((product: Product & { branch_available?: boolean }) => product.branch_available !== false));
       } catch (err) {
         console.error("Error fetching products:", err);
+        setProducts([]);
       } finally {
         setIsLoadingProducts(false);
       }
@@ -2419,6 +2432,7 @@ function Page() {
     if (!storeId || !isFoodBusinessType(businessType)) return;
     const fetchFoodItems = async () => {
       setIsLoadingProducts(true);
+      setFoodItems([]);
       try {
         if (isMockFoodStore) {
           setFoodItems(foodBranchProducts(selectedBranch(storeId)).map((item) => ({ ...item, storeId })));
@@ -2429,11 +2443,12 @@ function Page() {
         const response = await fetch(`/api/stores/${storeId}/food${branchQuery}`, { cache: "no-store" });
         if (!response.ok) throw new Error("Failed to fetch food items");
         const result = await response.json();
-        if (result.status === "success" && result.data) {
-          setFoodItems(result.data.filter((item: FoodItem & { branch_available?: boolean }) => item.branch_available !== false));
-        }
+        if (result.status !== "success") throw new Error(result.message || "Failed to fetch food items");
+        const items = Array.isArray(result.data) ? result.data : [];
+        setFoodItems(items.filter((item: FoodItem & { branch_available?: boolean }) => item.branch_available !== false));
       } catch (err) {
         console.error("Error fetching food items:", err);
+        setFoodItems([]);
       } finally {
         setIsLoadingProducts(false);
       }

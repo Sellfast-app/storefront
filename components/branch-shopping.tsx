@@ -27,8 +27,13 @@ export default function BranchShopping({ children }: { children: React.ReactNode
           : await fetch(`/api/stores/${encodeURIComponent(storeId)}/branches`, { cache: "no-store" })
               .then(async response => {
                 const result = await response.json();
-                if (!response.ok) throw new Error(result.message || "Unable to load branches");
-                return Array.isArray(result.data) ? result.data : [];
+                if (!response.ok || result.status !== "success") {
+                  throw new Error(result.message || "Unable to load branches");
+                }
+                if (!Array.isArray(result.data)) {
+                  throw new Error("The store returned an invalid branch list");
+                }
+                return result.data;
               });
         if (cancelled) return;
         setBranches(options);

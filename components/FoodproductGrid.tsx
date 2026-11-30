@@ -11,6 +11,7 @@ interface FoodProductGridProps {
   items: FoodItem[];
   isLoading?: boolean;
   searchQuery?: string;
+  emptyMessage?: string;
 }
 
 function FoodCard({ item }: { item: FoodItem }) {
@@ -93,6 +94,7 @@ export default function FoodProductGrid({
   items,
   isLoading = false,
   searchQuery = "",
+  emptyMessage = "No food items available right now.",
 }: FoodProductGridProps) {
   const filtered = items.filter((item) =>
     item.name.toLowerCase().includes(searchQuery.toLowerCase())
@@ -114,7 +116,7 @@ export default function FoodProductGrid({
         <p className="text-sm text-[#71717A]">
           {searchQuery
             ? `No food items found matching "${searchQuery}"`
-            : "No food items available right now"}
+            : emptyMessage}
         </p>
       </div>
     );
