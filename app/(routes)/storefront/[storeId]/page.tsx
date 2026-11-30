@@ -131,6 +131,7 @@ interface Product {
   product_sku: string;
   product_name: string;
   product_type: string;
+  collection_name?: string | null;
   product_price: number;
   original_product_price?: number;
   discount_amount?: number;
@@ -919,9 +920,23 @@ function V2RetailStorefront({
     sessionStorage.setItem(`storefront_products_${storeId}`, JSON.stringify(allProducts));
   }, [allProducts, storeId]);
 
-  const categories = ["All", ...Array.from(
-    new Set(allProducts.map((p) => p.product_type).filter(Boolean))
-  ).slice(0, 8)];
+  const collectionNames = new Map<string, string>();
+  allProducts.forEach((product) => {
+    const collectionName = product.collection_name?.trim();
+    if (!collectionName) return;
+    const key = collectionName.toLocaleLowerCase();
+    if (!collectionNames.has(key)) collectionNames.set(key, collectionName);
+  });
+  const categories = ["All", ...collectionNames.values()];
+  const collectionTabKey = JSON.stringify([...collectionNames.keys()]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+    const availableCollections = JSON.parse(collectionTabKey) as string[];
+    if (activeCategory !== "All" && !availableCollections.includes(activeCategory.toLocaleLowerCase())) {
+      setActiveCategory("All");
+    }
+  }, [activeCategory, collectionTabKey]);
 
   const heroBanners: { image: string | null; headline: string; sub: string }[] =
     storeDetails.banner_images && storeDetails.banner_images.length > 0
@@ -959,7 +974,9 @@ function V2RetailStorefront({
     : allProducts;
   const categoryProducts = activeCategory === "All"
     ? baseProducts
-    : baseProducts.filter((p) => p.product_type === activeCategory);
+    : baseProducts.filter((product) =>
+        product.collection_name?.trim().toLocaleLowerCase() === activeCategory.toLocaleLowerCase()
+      );
   const minPriceValue = Number(minPrice);
   const maxPriceValue = Number(maxPrice);
   const displayProducts = [...categoryProducts]
@@ -1100,7 +1117,10 @@ function V2RetailStorefront({
                 {categories.map((cat) => (
                   <button
                     key={cat}
-                    onClick={() => setActiveCategory(cat)}
+                    onClick={() => {
+                      setActiveCategory(cat);
+                      setCurrentPage(1);
+                    }}
                     className={`shrink-0 border-b-4 px-2 pb-4 text-xs font-bold uppercase transition-colors sm:text-sm ${
                       activeCategory === cat
                         ? "border-[var(--store-primary)] text-[#111827]"
