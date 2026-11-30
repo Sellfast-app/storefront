@@ -186,6 +186,7 @@ interface CheckoutOrderResult {
 interface AppliedCoupon {
   code: string;
   amount: number;
+  discount_type: "fixed" | "percentage";
   store_id?: string;
   store_name?: string;
   startDate?: string;
@@ -408,7 +409,13 @@ export default function CheckoutPage() {
   const baseItemsTotal = checkoutPricing?.base_items_total ?? itemsTotal;
   const markupTotal = checkoutPricing?.markup_total ?? 0;
   const platformFee = checkoutPricing?.platform_fee ?? 0;
-  const couponDiscount = appliedCoupon ? Math.min(baseItemsTotal, checkoutPricing?.coupon_discount ?? appliedCoupon.amount) : 0;
+  const couponDiscount = appliedCoupon
+    ? Math.min(baseItemsTotal, checkoutPricing?.coupon_discount ?? (
+        appliedCoupon.discount_type === "percentage"
+          ? Math.round(baseItemsTotal * appliedCoupon.amount) / 100
+          : appliedCoupon.amount
+      ))
+    : 0;
   const remainingItemsTotal = Math.max(baseItemsTotal - couponDiscount, 0);
   const deliveryFee = appliedCoupon?.free_delivery ? 0 : selectedQuote?.fee || selectedVendorDeliveryRate?.rate || 0;
   const total = remainingItemsTotal + markupTotal + platformFee + deliveryFee;
@@ -781,6 +788,7 @@ export default function CheckoutPage() {
     return {
       code: String(result.data.code || code),
       amount,
+      discount_type: result.data.discount_type === "percentage" ? "percentage" : "fixed",
       store_id: result.data.store_id,
       store_name: result.data.store_name,
       startDate: result.data.startDate,
@@ -832,7 +840,9 @@ export default function CheckoutPage() {
         setDeliveryQuote(null);
         setIsEditingDelivery(false);
       }
-      toast.success(`Coupon applied successfully. ${formatStoreCurrency(coupon.amount)} has been applied to your order.`);
+      toast.success(coupon.discount_type === "percentage"
+        ? `${coupon.amount}% coupon applied to your item subtotal.`
+        : `${formatStoreCurrency(coupon.amount)} coupon applied to your item subtotal.`);
     } catch (error) {
       setAppliedCoupon(null);
       toast.error(error instanceof Error ? error.message : 'Coupon not approved. Check the code and try again.');
@@ -936,8 +946,9 @@ export default function CheckoutPage() {
       coupon: {
         code: appliedCoupon.code,
         coupon_value: appliedCoupon.amount,
+        discount_type: appliedCoupon.discount_type,
         applied_discount: couponDiscount,
-        unused_value: Math.max(appliedCoupon.amount - couponDiscount, 0),
+        unused_value: appliedCoupon.discount_type === "percentage" ? 0 : Math.max(appliedCoupon.amount - couponDiscount, 0),
         remaining_item_balance: remainingItemsTotal,
         free_delivery: Boolean(appliedCoupon.free_delivery),
         ...(appliedCoupon.free_delivery ? { required_delivery_method: 'vendor' } : {}),
@@ -973,8 +984,9 @@ export default function CheckoutPage() {
       coupon: {
         code: appliedCoupon.code,
         coupon_value: appliedCoupon.amount,
+        discount_type: appliedCoupon.discount_type,
         applied_discount: couponDiscount,
-        unused_value: Math.max(appliedCoupon.amount - couponDiscount, 0),
+        unused_value: appliedCoupon.discount_type === "percentage" ? 0 : Math.max(appliedCoupon.amount - couponDiscount, 0),
         remaining_item_balance: remainingItemsTotal,
         free_delivery: Boolean(appliedCoupon.free_delivery),
         ...(appliedCoupon.free_delivery ? { required_delivery_method: 'vendor' } : {}),
@@ -1308,7 +1320,7 @@ export default function CheckoutPage() {
     try {
       if (appliedCoupon) {
         const freshCoupon = await validateCouponCode(appliedCoupon.code);
-        if (freshCoupon.amount !== appliedCoupon.amount) {
+        if (freshCoupon.amount !== appliedCoupon.amount || freshCoupon.discount_type !== appliedCoupon.discount_type) {
           throw new Error('Coupon value changed. Please apply the coupon again.');
         }
         setAppliedCoupon(freshCoupon);
@@ -1593,7 +1605,7 @@ export default function CheckoutPage() {
               {appliedCoupon && (
                 <>
                   <div className='flex items-center justify-between'>
-                    <span className='text-sm'>Coupon ({appliedCoupon.code})</span>
+                    <span className='text-sm'>Coupon ({appliedCoupon.code}{appliedCoupon.discount_type === 'percentage' ? ` · ${appliedCoupon.amount}%` : ''})</span>
                     <span className='text-sm text-[#4FCA6A]'>-{formatStoreCurrency(couponDiscount)}</span>
                   </div>
                   <div className='flex items-center justify-between'>
@@ -1640,7 +1652,9 @@ export default function CheckoutPage() {
                 </div>
                 {appliedCoupon && (
                   <div className="rounded-lg border border-[var(--store-secondary)]/30 bg-[var(--store-secondary)]/10 p-3 text-sm text-[#2E7D42]">
-                    Coupon applied successfully. {formatStoreCurrency(couponDiscount)} has been applied to your order.
+                    {appliedCoupon.discount_type === 'percentage'
+                      ? `${appliedCoupon.amount}% coupon applied. ${formatStoreCurrency(couponDiscount)} off the item subtotal.`
+                      : `${formatStoreCurrency(couponDiscount)} coupon discount applied to the item subtotal.`}
                   </div>
                 )}
               </div>

@@ -546,11 +546,9 @@ export default function StoreInfoPage({ kind }: { kind: PageKind }) {
               <div className="h-4 w-2/3 animate-pulse rounded bg-[#E5E7EB]" />
             </div>
           ) : kind === "about" ? (
-            <div className="space-y-5 text-sm leading-7 text-[#5F665D] md:text-base">
-              <p>
-                {store?.metadata?.storefront_about_us?.trim() ||
-                  "This store has not added an About Us description yet."}
-              </p>
+            <div className="whitespace-pre-wrap break-words text-sm leading-7 text-[#5F665D] md:text-base">
+              {store?.metadata?.storefront_about_us?.trim() ||
+                "This store has not added an About Us description yet."}
             </div>
           ) : (
             <div className="whitespace-pre-wrap text-sm leading-7 text-[#5F665D] md:text-base">
