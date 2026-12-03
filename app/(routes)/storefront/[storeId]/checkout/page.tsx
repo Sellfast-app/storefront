@@ -801,6 +801,11 @@ export default function CheckoutPage() {
   const handleApplyCoupon = async () => {
     const normalizedCode = couponCode.trim().toUpperCase();
 
+    if (currentBranchSelection(storeId) === 'all') {
+      toast.error('Choose a branch above before applying a coupon. Product prices can differ by location.');
+      return;
+    }
+
     if (!normalizedCode) {
       toast.error('Enter a coupon code');
       return;
@@ -1028,6 +1033,11 @@ export default function CheckoutPage() {
 
   // ── Quote — for sendbox, gig, and relay ───────────────────────────────────
   const handleSaveDelivery = async () => {
+    if (currentBranchSelection(storeId) === 'all') {
+      toast.error('Choose a branch above before requesting delivery rates. Fulfillment depends on the branch.');
+      return;
+    }
+
     if (!deliveryMethod) {
       toast.error('Please select a delivery method');
       return;
@@ -1299,7 +1309,7 @@ export default function CheckoutPage() {
 
   const handleProceedToPayment = async () => {
     if (currentBranchSelection(storeId) === 'all') {
-      toast.error('Select a branch before continuing to checkout.');
+      toast.error('Choose a branch above before continuing. Product prices and availability are branch-specific.');
       return;
     }
     if (!validateCheckout()) return;

@@ -49,9 +49,10 @@ export default function BranchShopping({ children }: { children: React.ReactNode
         const fallback = options.find(option => option.is_default_online)?.id || options[0].id;
         const supportsAllLocations = options.length > 1;
         const isSelection = (id: string | null): id is string => id === "all" && supportsAllLocations || includes(id);
-        const defaultSelection = supportsAllLocations ? "all" : fallback;
+        const defaultSelection = fallback;
+        const rememberedSpecificBranch = includes(remembered);
         const current = isSelection(remembered) ? remembered : defaultSelection;
-        const target = isSelection(requested) ? requested : isSelection(remembered) ? remembered : defaultSelection;
+        const target = isSelection(requested) ? requested : rememberedSpecificBranch ? remembered : defaultSelection;
         const chosen = cart.length > 0 ? current : target;
         localStorage.setItem(branchKey(storeId), chosen);
         setBranch(chosen);
