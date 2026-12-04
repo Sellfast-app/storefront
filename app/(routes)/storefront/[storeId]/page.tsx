@@ -2275,6 +2275,7 @@ function Page() {
   const [ratings, setRatings] = useState<ratings>(0);
   const [products, setProducts] = useState<Product[]>([]);
   const [foodItems, setFoodItems] = useState<FoodItem[]>([]);
+  const [branchRevision, setBranchRevision] = useState(0);
   const [ticketEvents, setTicketEvents] = useState<Event[]>([]);
   const [isLoadingEvents, setIsLoadingEvents] = useState(false);
   const [eventsError, setEventsError] = useState<string | null>(null);
@@ -2295,6 +2296,15 @@ function Page() {
   const isMockStore = isMockRetailStore || isMockFoodStore;
 
   useEffect(() => {
+    const handleBranchChange = ((event: globalThis.Event) => {
+      const detail = (event as globalThis.CustomEvent<{ storeId?: string }>).detail;
+      if (detail?.storeId === storeId) setBranchRevision((revision) => revision + 1);
+    }) as EventListener;
+    window.addEventListener("swiftree:branch-changed", handleBranchChange);
+    return () => window.removeEventListener("swiftree:branch-changed", handleBranchChange);
+  }, [storeId]);
+
+  useEffect(() => {
     if (!storeDetails) return;
     const colors = storeDetails.metadata?.brand_color;
     const root = document.documentElement;
@@ -2311,7 +2321,9 @@ function Page() {
       try {
         if (isMockStore) {
           const details = isMockFoodStore ? mockFoodStoreDetails : mockRetailStoreDetails;
-          const branch = previewBranches.find(branch => branch.id === selectedBranch(storeId))!;
+          const branch = previewBranches.find(branch => branch.id === selectedBranch(storeId))
+            || previewBranches.find(branch => branch.isDefault)
+            || previewBranches[0];
           const mockDetails = { ...details, id: storeId, metadata: { ...details.metadata, address: branch.address, city: branch.name } } as StoreDetails;
           setStoreCurrency(storeId, mockDetails.metadata);
           setStoreDetails(mockDetails);
@@ -2410,7 +2422,7 @@ function Page() {
           page: "1", pageSize: "50", status: "", sort: "created_at", dir: "desc",
         });
         const branchSelection = currentBranchSelection(storeId);
-        if (branchSelection) queryParams.set("branch_id", branchSelection);
+        if (branchSelection && branchSelection !== "all") queryParams.set("branch_id", branchSelection);
         const response = await fetch(`/api/stores/${storeId}/products?${queryParams.toString()}`, { cache: "no-store" });
         if (!response.ok) throw new Error("Failed to fetch products");
         const result = await response.json();
@@ -2425,7 +2437,7 @@ function Page() {
       }
     };
     fetchProducts();
-  }, [isMockRetailStore, storeId, storeDetails?.business_type, storeDetails?.metadata?.v2?.business_type]);
+  }, [isMockRetailStore, storeId, branchRevision, storeDetails?.business_type, storeDetails?.metadata?.v2?.business_type]);
 
   useEffect(() => {
     const businessType = storeDetails?.metadata?.v2?.business_type || storeDetails?.business_type;
@@ -2439,7 +2451,7 @@ function Page() {
           return;
         }
         const branchSelection = currentBranchSelection(storeId);
-        const branchQuery = branchSelection ? `?branch_id=${encodeURIComponent(branchSelection)}` : "";
+        const branchQuery = branchSelection && branchSelection !== "all" ? `?branch_id=${encodeURIComponent(branchSelection)}` : "";
         const response = await fetch(`/api/stores/${storeId}/food${branchQuery}`, { cache: "no-store" });
         if (!response.ok) throw new Error("Failed to fetch food items");
         const result = await response.json();
@@ -2454,7 +2466,7 @@ function Page() {
       }
     };
     fetchFoodItems();
-  }, [isMockFoodStore, storeId, storeDetails?.business_type]);
+  }, [isMockFoodStore, storeId, branchRevision, storeDetails?.business_type, storeDetails?.metadata?.v2?.business_type]);
 
   const filteredProducts = products.filter((p) =>
     p.product_name.toLowerCase().includes(searchQuery.trim().toLowerCase())

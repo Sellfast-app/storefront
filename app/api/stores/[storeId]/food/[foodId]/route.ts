@@ -50,7 +50,7 @@ export async function GET(
       `${request.nextUrl.protocol}//${request.nextUrl.host}`;
 
     const listResponse = await fetch(
-      `${baseUrl}/api/stores/${encodeURIComponent(storeId)}/food${branchId ? `?branch_id=${encodeURIComponent(branchId)}` : ""}`,
+      `${baseUrl}/api/stores/${encodeURIComponent(storeId)}/food${branchId && branchId !== "all" ? `?branch_id=${encodeURIComponent(branchId)}` : ""}`,
       {
         method: "GET",
         headers: {

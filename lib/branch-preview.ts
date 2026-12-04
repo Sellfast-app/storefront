@@ -10,10 +10,10 @@ export const branchKey = (storeId: string) => "swiftree:branch:" + storeId;
 export const validBranch = (value: string | null): value is BranchId => previewBranches.some(branch => branch.id === value);
 export function resolveBranch(requested: string | null, remembered: string | null): BranchId | "all" {
   const validSelection = (value: string | null): value is BranchId | "all" => value === "all" || validBranch(value);
-  return validSelection(requested) ? requested : validSelection(remembered) ? remembered : "main";
+  return validSelection(requested) ? requested : validSelection(remembered) ? remembered : "all";
 }
 export function selectedBranch(storeId: string): BranchId | "all" {
-  try { return resolveBranch(null, localStorage.getItem(branchKey(storeId))); } catch { return "main"; }
+  try { return resolveBranch(null, localStorage.getItem(branchKey(storeId))); } catch { return "all"; }
 }
 export function currentBranchSelection(storeId: string): string | null {
   try { return localStorage.getItem(branchKey(storeId)); } catch { return null; }

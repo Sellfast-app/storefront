@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { MapPin } from "lucide-react";
 import { useCart } from "@/context/CartContext";
 import { branchKey, previewBranches, supportsBranches } from "@/lib/branch-preview";
@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 
 export default function BranchShopping({ children }: { children: React.ReactNode }) {
   const { storeId } = useParams<{ storeId: string }>();
+  const router = useRouter();
   const isDemoStore = supportsBranches(storeId);
   const { clearCart, cart, hydrated } = useCart();
   const [ready, setReady] = useState(false);
@@ -49,10 +50,9 @@ export default function BranchShopping({ children }: { children: React.ReactNode
         const fallback = options.find(option => option.is_default_online)?.id || options[0].id;
         const supportsAllLocations = options.length > 1;
         const isSelection = (id: string | null): id is string => id === "all" && supportsAllLocations || includes(id);
-        const defaultSelection = fallback;
-        const rememberedSpecificBranch = includes(remembered);
+        const defaultSelection = supportsAllLocations ? "all" : fallback;
         const current = isSelection(remembered) ? remembered : defaultSelection;
-        const target = isSelection(requested) ? requested : rememberedSpecificBranch ? remembered : defaultSelection;
+        const target = isSelection(requested) ? requested : isSelection(remembered) ? remembered : defaultSelection;
         const chosen = cart.length > 0 ? current : target;
         localStorage.setItem(branchKey(storeId), chosen);
         setBranch(chosen);
@@ -84,7 +84,9 @@ export default function BranchShopping({ children }: { children: React.ReactNode
       Object.keys(sessionStorage).filter(key => key.startsWith("storefront_product_" + storeId + "_") || key === "storefront_products_" + storeId).forEach(key => sessionStorage.removeItem(key));
       const url = new URL("/storefront/" + encodeURIComponent(storeId), window.location.origin);
       url.searchParams.set("branch", next);
-      window.location.assign(url.toString());
+      setBranch(next);
+      window.dispatchEvent(new CustomEvent("swiftree:branch-changed", { detail: { storeId, branchId: next } }));
+      router.replace(url.pathname + url.search, { scroll: false });
     } catch { setError("Unable to switch branch. Please try again."); }
   };
   if (!ready) return <div className="p-6"><div className="h-16 animate-pulse bg-gray-100" aria-label="Loading branch" /></div>;

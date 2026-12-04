@@ -138,7 +138,7 @@ function Page() {
       setError(null);
       try {
         const branchId = currentBranchSelection(storeId);
-        const branchQuery = branchId ? `?branch_id=${encodeURIComponent(branchId)}` : "";
+        const branchQuery = branchId && branchId !== "all" ? `?branch_id=${encodeURIComponent(branchId)}` : "";
         const response = await fetch(`/api/stores/${encodeURIComponent(storeId)}/food/${encodeURIComponent(foodId)}${branchQuery}`, {
           cache: "no-store",
         });
@@ -177,7 +177,7 @@ function Page() {
       if (!storeId) return;
       try {
         const branchId = currentBranchSelection(storeId);
-        const branchQuery = branchId ? `?branch_id=${encodeURIComponent(branchId)}` : "";
+        const branchQuery = branchId && branchId !== "all" ? `?branch_id=${encodeURIComponent(branchId)}` : "";
         const response = await fetch(`/api/stores/${encodeURIComponent(storeId)}/food${branchQuery}`, {
           cache: "no-store",
         });

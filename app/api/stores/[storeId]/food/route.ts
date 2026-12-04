@@ -67,7 +67,7 @@ export async function GET(
 
     try {
       const response = await fetch(
-        `${API_BASE_URL}/api/products/food/global/${storeId}${branchId ? `?branch_id=${encodeURIComponent(branchId)}` : ""}`,
+        `${API_BASE_URL}/api/products/food/global/${storeId}${branchId && branchId !== "all" ? `?branch_id=${encodeURIComponent(branchId)}` : ""}`,
         {
           method: "GET",
           headers,
