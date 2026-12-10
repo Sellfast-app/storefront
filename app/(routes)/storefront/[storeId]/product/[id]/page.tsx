@@ -413,7 +413,7 @@ function Page() {
         </div>
       </div>
 
-      <div className='p-6 flex flex-col md:flex-row justify-between gap-4 md:h-screen md:overflow-hidden'>
+      <div className='flex flex-col justify-between gap-4 p-4 sm:p-6 md:h-screen md:flex-row md:overflow-hidden'>
         {/* Left Column */}
         <div className={`w-full md:w-[45%] md:overflow-y-auto md:h-full md:block ${isSearchingOnMobile ? 'hidden' : 'block'}`}>
           {showCart ? (
@@ -672,21 +672,22 @@ function Page() {
               </div>
             </div>
           ) : (
-            <div className='grid grid-cols-2 md:grid-cols-2 lg:grid-cols-3 gap-4'>
+            <div className='grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-3 gap-4'>
               {filteredProducts.length > 0 ? (
                 filteredProducts.map((prod) => (
                   <Link
                     href={`/storefront/${storeId}/product/${prod.id}`}
                     key={prod.id}
+                    className="block min-w-0"
                     onClick={() => sessionStorage.setItem(`storefront_product_${storeId}_${prod.id}`, JSON.stringify(prod))}
                   >
-                    <div className='flex flex-col rounded-2xl border border-[#F5F5F5] dark:border-[#1F1F1F] hover:border-[var(--store-secondary)] transition-colors cursor-pointer'>
+                    <div className='flex h-full min-w-0 flex-col overflow-hidden rounded-2xl border border-[#F5F5F5] dark:border-[#1F1F1F] hover:border-[var(--store-secondary)] transition-colors cursor-pointer'>
                       <Image src={prod.product_images[0] || Banner} alt={prod.product_name}
-                        width={300} height={200} className='object-cover w-full h-45 rounded-t-2xl' />
-                      <p className='text-xs mt-2 px-2 line-clamp-2'>{prod.product_name}</p>
-                      <div className='flex items-center justify-between mt-2 px-2 pb-3'>
-                        <span className='text-sm font-semibold'>{formatStoreCurrency(prod.product_price)}</span>
-                        <Button className='text-xs' onClick={(e) => handleRelatedProductAddToCart(e, prod)}>
+                        width={300} height={200} className='aspect-[4/3] w-full object-cover' sizes="(max-width: 419px) 90vw, (max-width: 1023px) 45vw, 20vw" />
+                      <p className='mt-3 min-w-0 break-words px-3 text-sm leading-5 line-clamp-2'>{prod.product_name}</p>
+                      <div className='mt-auto grid min-w-0 gap-2 px-3 pb-3 pt-3'>
+                        <span className='min-w-0 break-words text-sm font-semibold'>{formatStoreCurrency(prod.product_price)}</span>
+                        <Button className='h-9 w-full text-xs' onClick={(e) => handleRelatedProductAddToCart(e, prod)}>
                           Add to Cart
                         </Button>
                       </div>

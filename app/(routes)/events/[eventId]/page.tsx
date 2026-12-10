@@ -66,7 +66,7 @@ export default async function EventDetailPage({
           />
         </div>
 
-        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16">
+        <div className="relative mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-16 lg:px-8">
           <div className="mb-6">
             <Link
               href="/events"
@@ -99,13 +99,13 @@ export default async function EventDetailPage({
                 ? "Draft"
                 : "Ended"}
             </Badge>
-            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold text-white leading-tight line-clamp-3">
+            <h1 className="break-words text-3xl font-bold leading-tight text-white line-clamp-3 sm:text-4xl lg:text-5xl">
               {event.name}
             </h1>
           </div>
 
-          <div className="flex flex-wrap items-center gap-4 text-white text-sm sm:text-base mb-8">
-            <div className="flex items-center gap-2">
+          <div className="mb-8 flex flex-wrap items-center gap-x-4 gap-y-3 text-sm text-white sm:text-base">
+            <div className="flex min-w-0 items-center gap-2">
               <CalendarDaysIcon className="w-5 h-5" />
               <span>
                 {format(start, "EEEE, dd MMMM yyyy")}
@@ -114,11 +114,11 @@ export default async function EventDetailPage({
                 )}
               </span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 items-center gap-2">
               <ClockIcon className="w-5 h-5" />
               <span>{event.startTime} - {event.endTime}</span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 items-center gap-2">
               <MapPinIcon className="w-5 h-5" />
               <span className="max-w-[220px] truncate">{event.location}</span>
             </div>
@@ -193,8 +193,8 @@ export default async function EventDetailPage({
 
             <Card className="border-[#F0F0F0] dark:border-[#2A2A2A]">
               <CardContent className="pt-6">
-                <div className="grid grid-cols-2 gap-6">
-                  <div className="flex items-center gap-3 text-sm">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6">
+                  <div className="flex min-w-0 items-center gap-3 text-sm">
                     <CalendarDaysIcon className="w-5 h-5 text-primary" />
                     <div>
                       <p className="text-muted-foreground">Date</p>
@@ -203,7 +203,7 @@ export default async function EventDetailPage({
                       </p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-3 text-sm">
+                  <div className="flex min-w-0 items-center gap-3 text-sm">
                     <ClockIcon className="w-5 h-5 text-primary" />
                     <div>
                       <p className="text-muted-foreground">Time</p>
@@ -212,7 +212,7 @@ export default async function EventDetailPage({
                       </p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-3 text-sm col-span-2">
+                  <div className="col-span-1 flex min-w-0 items-center gap-3 text-sm sm:col-span-2">
                     <MapPinIcon className="w-5 h-5 text-primary" />
                     <div>
                       <p className="text-muted-foreground">Location</p>

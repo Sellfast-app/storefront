@@ -55,9 +55,9 @@ export function TicketSelection({ event }: TicketSelectionProps) {
   };
 
   return (
-    <Card className="sticky top-6 border-[#F0F0F0] dark:border-[#2A2A2A]">
+    <Card className="border-[#F0F0F0] dark:border-[#2A2A2A] lg:sticky lg:top-6">
       <CardHeader className="border-b border-[#F0F0F0] dark:border-[#2A2A2A]">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <CardTitle className="text-lg">Select tickets</CardTitle>
           <div className="rounded-full bg-[#005B1414] px-3 py-1 text-xs font-medium text-primary">
             {totalQuantity} selected
@@ -76,11 +76,11 @@ export function TicketSelection({ event }: TicketSelectionProps) {
               key={ticket.id}
               className="rounded-lg border border-[#F0F0F0] p-4 dark:border-[#2A2A2A]"
             >
-              <div className="flex items-start justify-between gap-4">
+              <div className="flex flex-col gap-3 min-[420px]:flex-row min-[420px]:items-start min-[420px]:justify-between">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <Ticket className="h-4 w-4 text-primary" />
-                    <h3 className="text-sm font-semibold">{ticket.name}</h3>
+                  <div className="flex min-w-0 items-start gap-2">
+                    <Ticket className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                    <h3 className="break-words text-sm font-semibold">{ticket.name}</h3>
                   </div>
                   <p className="mt-1 text-xs text-muted-foreground">
                     {isInviteOnly
@@ -96,7 +96,7 @@ export function TicketSelection({ event }: TicketSelectionProps) {
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex w-fit shrink-0 items-center gap-2">
                   <Button
                     type="button"
                     size="icon-sm"

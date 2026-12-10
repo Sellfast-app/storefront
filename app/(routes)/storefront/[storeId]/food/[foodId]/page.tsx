@@ -464,7 +464,7 @@ function Page() {
         </div>
       </div>
 
-      <div className="p-6 flex flex-col md:flex-row justify-between gap-4 md:h-screen md:overflow-hidden">
+      <div className="flex flex-col justify-between gap-4 p-4 sm:p-6 md:h-screen md:flex-row md:overflow-hidden">
 
         {/* ── Left Column ─────────────────────────────────────────────────── */}
         <div className="w-full md:w-[45%] md:overflow-y-auto md:h-full">
@@ -569,20 +569,20 @@ function Page() {
                           key={p.uid}
                           onClick={() => { if ((p.branch_stock ?? p.stockQuantity) == null || Number(p.branch_stock ?? p.stockQuantity) > 0) setSelectedPortion(p); }}
                           disabled={(p.branch_stock ?? p.stockQuantity) != null && Number(p.branch_stock ?? p.stockQuantity) <= 0}
-                          className={`w-full flex items-center justify-between px-4 py-3 rounded-xl border-2 text-sm transition-all ${
+                          className={`flex w-full min-w-0 items-start justify-between gap-3 rounded-xl border-2 px-3 py-3 text-left text-sm transition-all sm:px-4 ${
                             selectedPortion?.uid === p.uid
                               ? "border-[#4FCA6A] bg-[#4FCA6A]/5"
                               : "border-gray-100 hover:border-gray-200"
                           }`}
                         >
-                          <div className="flex flex-col items-start">
+                          <div className="flex min-w-0 flex-1 flex-col items-start">
                             <span className="font-medium">{p.name}{(p.branch_stock ?? p.stockQuantity) != null && Number(p.branch_stock ?? p.stockQuantity) <= 0 ? " · Sold out" : ""}</span>
                             <span className="text-xs text-gray-400 flex items-center gap-1 mt-0.5">
                               <Clock className="w-3 h-3" />
                               {p.startPrepTime}–{p.endPrepTime} mins · {p.servingPerServingType} {p.servingType}
                             </span>
                           </div>
-                          <span className="font-semibold text-[#4FCA6A]">
+                          <span className="shrink-0 font-semibold text-[#4FCA6A]">
                             {formatStoreCurrency(p.price)}
                           </span>
                         </button>
@@ -612,14 +612,14 @@ function Page() {
                                 key={type}
                                 onClick={() => { if (!soldOut) setSelectedServingType(type); }}
                                 disabled={soldOut}
-                                className={`w-full flex items-center justify-between px-4 py-3 rounded-xl border-2 text-sm transition-all ${
+                                className={`flex w-full min-w-0 items-start justify-between gap-3 rounded-xl border-2 px-3 py-3 text-left text-sm transition-all sm:px-4 ${
                                   isSelected
                                     ? "border-[#4FCA6A] bg-[#4FCA6A]/5"
                                     : "border-gray-100 hover:border-gray-200"
                                 }`}
                               >
-                                <span className="font-medium capitalize">{type}{soldOut ? " · Sold out" : ""}</span>
-                                <span className="font-semibold text-[#4FCA6A]">
+                                <span className="min-w-0 break-words font-medium capitalize">{type}{soldOut ? " · Sold out" : ""}</span>
+                                <span className="shrink-0 font-semibold text-[#4FCA6A]">
                                   {formatStoreCurrency(price)}
                                 </span>
                               </button>
@@ -665,21 +665,21 @@ function Page() {
                                   }}
                                   role="button"
                                   tabIndex={0}
-                                  className={`w-full flex items-center justify-between px-4 py-3 rounded-xl border-2 text-sm transition-all ${
+                                  className={`flex w-full min-w-0 items-start justify-between gap-3 rounded-xl border-2 px-3 py-3 text-left text-sm transition-all sm:px-4 ${
                                     isSelected
                                       ? "border-[#4FCA6A] bg-[#4FCA6A]/5"
                                       : "border-gray-100 hover:border-gray-200"
                                   }`}
                                 >
-                                  <div className="flex items-center gap-3">
+                                  <div className="flex min-w-0 flex-1 items-start gap-3">
                                     <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center flex-shrink-0 ${
                                       isSelected ? "border-[#4FCA6A] bg-[#4FCA6A]" : "border-gray-300"
                                     }`}>
                                       {isSelected && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
                                     </div>
-                                    <span className="font-medium">{option.name}</span>
+                                    <span className="min-w-0 break-words font-medium">{option.name}</span>
                                   </div>
-                                  <div className="flex items-center gap-3">
+                                  <div className="flex shrink-0 items-center gap-3">
                                     <span className="text-[#4FCA6A] font-semibold">
                                       +{formatStoreCurrency(option.price)}
                                     </span>
@@ -840,8 +840,8 @@ function Page() {
 
                 {/* ── Price + Add to Cart ────────────────────────────────── */}
                 <Card className="shadow-none border-[#F5F5F5] dark:border-[#1F1F1F]">
-                  <CardContent className="flex items-center justify-between pt-6">
-                    <div>
+                  <CardContent className="flex flex-col items-stretch gap-4 pt-6 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
                       <span className="text-xs text-gray-500">Total Price</span>
                       <h3 className="text-xl font-bold">
                         {totalPrice > 0 ? formatStoreCurrency(totalPrice) : "—"}
@@ -914,7 +914,7 @@ function Page() {
           </div>
 
           <h3 className="font-semibold mb-4">You might also like</h3>
-          <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-3 gap-3">
             {relatedItems
               .filter((item) =>
                 item.name.toLowerCase().includes(searchQuery.toLowerCase())
@@ -923,24 +923,24 @@ function Page() {
                 const cardPrice = getFoodCardPrice(item);
 
                 return (
-                  <Link key={item.uid} href={`/storefront/${storeId}/food/${item.uid}`}>
-                    <div className="flex flex-col rounded-2xl border border-[#F5F5F5] hover:border-[#4FCA6A] transition-colors cursor-pointer">
+                  <Link key={item.uid} href={`/storefront/${storeId}/food/${item.uid}`} className="block min-w-0">
+                    <div className="flex h-full min-w-0 flex-col overflow-hidden rounded-2xl border border-[#F5F5F5] hover:border-[#4FCA6A] transition-colors cursor-pointer">
                       <div className="relative w-full h-36 rounded-t-2xl overflow-hidden">
                         <Image
                           src={item.product_images[0] || Banner}
                           alt={item.name}
                           fill
                           className="object-cover"
-                          sizes="(max-width: 768px) 50vw, 33vw"
+                          sizes="(max-width: 419px) 90vw, (max-width: 1023px) 45vw, 20vw"
                         />
                       </div>
-                      <div className="p-2">
-                        <p className="text-xs font-medium line-clamp-2">{item.name}</p>
-                        <div className="flex items-center justify-between mt-1.5">
+                      <div className="mt-auto min-w-0 p-3">
+                        <p className="break-words text-sm font-medium leading-5 line-clamp-2">{item.name}</p>
+                        <div className="mt-2 flex min-w-0 flex-col items-start gap-1 sm:flex-row sm:items-center sm:justify-between">
                           {cardPrice !== null && (
-                            <span className="text-sm font-semibold">{formatStoreCurrency(cardPrice)}</span>
+                            <span className="min-w-0 break-words text-sm font-semibold">{formatStoreCurrency(cardPrice)}</span>
                           )}
-                          <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full ${
+                          <span className={`max-w-full break-words text-[10px] font-medium px-1.5 py-0.5 rounded-full ${
                             item.type === "Customizable"
                               ? "bg-[#4FCA6A]/10 text-[#4FCA6A]"
                               : item.type === "Bundle"
