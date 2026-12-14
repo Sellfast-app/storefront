@@ -1,10 +1,10 @@
 "use client";
 
 import CartButton from '@/components/CartButton';
+import VendorBrand from '@/components/VendorBrand';
 import ArrowIcon from '@/components/svgIcons/ArrowIcon';
-import EditIcon from '@/components/svgIcons/EditIcon';
-import Logo from '@/components/svgIcons/Logo';
 import SaveIcon from '@/components/svgIcons/SaveIcon';
+import PaystackLogo from '@/components/svgIcons/PaystackLogo';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -16,11 +16,14 @@ import Script from 'next/script';
 import React, { useState, useEffect } from 'react';
 import Image from 'next/image';
 import { useParams } from 'next/navigation';
-import { useCart } from '@/context/CartContext';
+import { getCartVariantLabel, useCart } from '@/context/CartContext';
+import { formatStoreCurrency, setStoreCurrency } from '@/lib/currency';
+import { getContrastingTextColor } from '@/lib/storefront-theme';
+import { currentBranchId, currentBranchSelection } from '@/lib/branch-preview';
 import { toast } from 'sonner';
 import StateRegionSelect from '@/components/stateRegionSelect';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import { Loader2, Truck, X, Copy } from 'lucide-react';
+import { Loader2, Truck, X, Copy, Minus, Plus } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 
 const countryToCode: Record<string, string> = {
@@ -151,6 +154,14 @@ interface SelectedQuote {
   orderKey?: string;
 }
 
+interface CheckoutPricing {
+  base_items_total: number;
+  markup_total: number;
+  platform_fee: number;
+  coupon_discount?: number;
+  currency?: string;
+}
+
 interface CheckoutOrderResult {
   data?: {
     order?: {
@@ -175,16 +186,28 @@ interface CheckoutOrderResult {
 interface AppliedCoupon {
   code: string;
   amount: number;
+  discount_type: "fixed" | "percentage";
   store_id?: string;
   store_name?: string;
   startDate?: string;
   expiryDate?: string;
   usageLimit?: number;
+  free_delivery?: boolean;
 }
 
 interface StorePaymentMethod {
   provider: string;
   subAccountIdentifier?: string | null;
+  available?: boolean;
+}
+
+interface VendorDeliveryRate {
+  id: string;
+  location: string;
+  rate: number;
+  description?: string;
+  delivery_time?: string;
+  estimated_delivery?: string;
 }
 
 interface CryptoPaymentInit {
@@ -200,7 +223,7 @@ interface CryptoPaymentInit {
 
 // All possible delivery method values including relay for food stores
 type DeliveryMethodType = 'sendbox' | 'pickup' | 'vendor' | 'gig' | 'relay';
-type PaymentMethodType = 'paystack' | 'klump' | 'crypto';
+type PaymentMethodType = 'paystack' | 'seerbit' | 'klump' | 'crypto';
 type KlumpConstructor = typeof Klump;
 
 interface CustomerDetails {
@@ -216,6 +239,8 @@ interface CustomerDetails {
 
 interface CheckoutDraft {
   customerDetails: CustomerDetails;
+  firstName?: string;
+  lastName?: string;
   phoneDialCode: string;
   deliveryMethod: DeliveryMethodType | null;
   deliveryNotes: string;
@@ -234,6 +259,18 @@ const DEFAULT_CUSTOMER_DETAILS: CustomerDetails = {
 };
 
 const getCheckoutDraftKey = (storeId: string) => `checkout_draft_${storeId}`;
+const getCheckoutSessionKey = (storeId: string) => `checkout_session_${storeId}`;
+const getTrackedCheckoutKey = (storeId: string) => `checkout_tracked_${storeId}`;
+const getSalesSource = (storeId: string) => sessionStorage.getItem(`sales_source_${storeId}`) === "linkinbio" ? "linkinbio" : "direct";
+
+function getOrCreateCheckoutSessionId(storeId: string) {
+  const key = getCheckoutSessionKey(storeId);
+  const current = sessionStorage.getItem(key);
+  if (current) return current;
+  const created = crypto.randomUUID();
+  sessionStorage.setItem(key, created);
+  return created;
+}
 
 const getKlumpConstructor = (): KlumpConstructor | null => {
   if (typeof window === 'undefined') return null;
@@ -262,11 +299,17 @@ const DELIVERY_METHOD_DESCRIPTIONS: Record<DeliveryMethodType, string> = {
   relay: 'Delivered through Relay by Chowdeck. Delivery fee will be calculated after saving.',
 };
 
+const isFoodBusinessType = (businessType?: string) =>
+  ['food', 'food & restaurant', 'food and restaurant', 'restaurant/food service']
+    .includes(String(businessType || '').trim().toLowerCase());
+
 const normalizePaymentMethods = (methods: StorePaymentMethod[]) => {
-  const providers = methods.map((method) => String(method.provider || '').toLowerCase());
+  const eligible = methods.filter((method) => method.available !== false);
+  const providers = eligible.map((method) => String(method.provider || '').toLowerCase());
 
   return {
-    paystack: providers.length === 0 || providers.includes('paystack'),
+    paystack: providers.includes('paystack'),
+    seerbit: providers.includes('seerbit'),
     klump: providers.includes('klump'),
     crypto: providers.includes('crypto') || providers.includes('kuvarpay'),
   };
@@ -275,6 +318,19 @@ const normalizePaymentMethods = (methods: StorePaymentMethod[]) => {
 export default function CheckoutPage() {
   const params = useParams();
   const storeId = params.storeId as string;
+  const [storeBrand, setStoreBrand] = useState<{
+    name: string;
+    logo: string | null;
+    colors: { primary: string; secondary: string; accent: string; text: string };
+  }>({ name: '', logo: null, colors: { primary: '#005B14', secondary: '#4FCA6A', accent: '#E8F5E9', text: '#111827' } });
+
+  useEffect(() => {
+    document.documentElement.style.setProperty('--store-primary', storeBrand.colors.primary);
+    document.documentElement.style.setProperty('--store-secondary', storeBrand.colors.secondary);
+    document.documentElement.style.setProperty('--store-accent', storeBrand.colors.accent);
+    document.documentElement.style.setProperty('--store-text', storeBrand.colors.text);
+    document.documentElement.style.setProperty('--store-button-text', getContrastingTextColor(storeBrand.colors.primary));
+  }, [storeBrand.colors]);
   const [searchQuery] = useState('');
   const [isEditingAddress, setIsEditingAddress] = useState(false);
   const [isEditingDelivery, setIsEditingDelivery] = useState(true);
@@ -284,13 +340,19 @@ export default function CheckoutPage() {
   const [phoneDialCode, setPhoneDialCode] = useState('+234');
   const [enabledFulfillmentModes, setEnabledFulfillmentModes] = useState<string[]>([]);
   const [enabledPaymentMethods, setEnabledPaymentMethods] = useState({
-    paystack: true,
+    paystack: false,
+    seerbit: false,
     klump: false,
     crypto: false,
   });
   const [isLoadingPaymentMethods, setIsLoadingPaymentMethods] = useState(false);
+  const [paymentMethodsError, setPaymentMethodsError] = useState('');
+  const [storeSettingsLoaded, setStoreSettingsLoaded] = useState(false);
+  const [storeSettingsValid, setStoreSettingsValid] = useState(false);
+  const [storeSettingsStoreId, setStoreSettingsStoreId] = useState<string | null>(null);
   const [isLoadingModes, setIsLoadingModes] = useState(true);
   const [isFoodStore, setIsFoodStore] = useState(false);
+  const [isV2Store, setIsV2Store] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodType>('paystack');
   const [isKlumpReady, setIsKlumpReady] = useState(() => !!getKlumpConstructor());
   const [loadedCheckoutDraftStoreId, setLoadedCheckoutDraftStoreId] = useState<string | null>(null);
@@ -308,33 +370,63 @@ export default function CheckoutPage() {
   const [isFetchingQuote, setIsFetchingQuote] = useState(false);
   const [deliveryQuote, setDeliveryQuote] = useState<DeliveryQuote | null>(null);
   const [selectedQuote, setSelectedQuote] = useState<SelectedQuote | null>(null);
+  const [checkoutPricing, setCheckoutPricing] = useState<CheckoutPricing | null>(null);
   const [showSendboxModal, setShowSendboxModal] = useState(false);
+  const [vendorDeliveryRates, setVendorDeliveryRates] = useState<VendorDeliveryRate[]>([]);
+  const [selectedVendorDeliveryRate, setSelectedVendorDeliveryRate] = useState<VendorDeliveryRate | null>(null);
+  const [showVendorDeliveryModal, setShowVendorDeliveryModal] = useState(false);
+  const [showShippingMethodModal, setShowShippingMethodModal] = useState(false);
+  const [vendorDeliverySearch, setVendorDeliverySearch] = useState('');
   const [couponCode, setCouponCode] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState<AppliedCoupon | null>(null);
   const [isApplyingCoupon, setIsApplyingCoupon] = useState(false);
   const [customerDetails, setCustomerDetails] = useState<CustomerDetails>({
     ...DEFAULT_CUSTOMER_DETAILS,
   });
+  const [customerFirstName, setCustomerFirstName] = useState('');
+  const [customerLastName, setCustomerLastName] = useState('');
 
-  const { cart, getCartTotal, clearCart, isFoodCart } = useCart();
+  const { cart, getCartTotal, clearCart, isFoodCart, updateQuantity } = useCart();
   const isSearchingOnMobile = searchQuery.trim() !== '';
 
   const isFood = isFoodCart();
   const canUseKlump = !isFoodStore && !isFood;
 
   const itemsTotal = getCartTotal();
-  const couponDiscount = appliedCoupon ? Math.min(itemsTotal, appliedCoupon.amount) : 0;
-  const remainingItemsTotal = Math.max(itemsTotal - couponDiscount, 0);
-  const deliveryFee = appliedCoupon ? 0 : selectedQuote?.fee || 0;
-  const total = remainingItemsTotal + deliveryFee;
+
+  useEffect(() => {
+    if (!storeId || cart.length === 0) return;
+    const sessionId = getOrCreateCheckoutSessionId(storeId);
+    if (sessionStorage.getItem(getTrackedCheckoutKey(storeId)) === sessionId) return;
+    void fetch('/api/analytics/checkout-event', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ storeId, checkoutSessionId: sessionId, salesSource: getSalesSource(storeId) }),
+    }).then((response) => {
+      if (response.ok) sessionStorage.setItem(getTrackedCheckoutKey(storeId), sessionId);
+    }).catch(() => undefined);
+  }, [cart.length, storeId]);
+  const baseItemsTotal = checkoutPricing?.base_items_total ?? itemsTotal;
+  const markupTotal = checkoutPricing?.markup_total ?? 0;
+  const platformFee = checkoutPricing?.platform_fee ?? 0;
+  const couponDiscount = appliedCoupon
+    ? Math.min(baseItemsTotal, checkoutPricing?.coupon_discount ?? (
+        appliedCoupon.discount_type === "percentage"
+          ? Math.round(baseItemsTotal * appliedCoupon.amount) / 100
+          : appliedCoupon.amount
+      ))
+    : 0;
+  const remainingItemsTotal = Math.max(baseItemsTotal - couponDiscount, 0);
+  const deliveryFee = appliedCoupon?.free_delivery ? 0 : selectedQuote?.fee || selectedVendorDeliveryRate?.rate || 0;
+  const total = remainingItemsTotal + markupTotal + platformFee + deliveryFee;
   const isZeroBalanceOrder = appliedCoupon !== null && total === 0;
-  const orderPayloadItemsTotal = isZeroBalanceOrder ? itemsTotal : remainingItemsTotal;
-  const hasCouponVendorDelivery = appliedCoupon !== null && deliveryMethod === 'vendor';
+  const orderPayloadItemsTotal = isZeroBalanceOrder ? itemsTotal : remainingItemsTotal + markupTotal;
+  const hasCouponVendorDelivery = Boolean(appliedCoupon?.free_delivery && deliveryMethod === 'vendor');
 
   // Food orders must be quoted first because the backend returns the orderKey used to create the order.
   const needsQuote =
     deliveryMethod !== null &&
-    (isFood ||
+    (isFood || isV2Store ||
       deliveryMethod === 'sendbox' ||
       deliveryMethod === 'gig' ||
       deliveryMethod === 'relay');
@@ -352,6 +444,9 @@ export default function CheckoutPage() {
             ...DEFAULT_CUSTOMER_DETAILS,
             ...draft.customerDetails,
           });
+          const savedName = draft.customerDetails.name.trim().split(/\s+/);
+          setCustomerFirstName(draft.firstName || savedName[0] || '');
+          setCustomerLastName(draft.lastName || savedName.slice(1).join(' '));
         }
         if (typeof draft.phoneDialCode === 'string') {
           setPhoneDialCode(draft.phoneDialCode);
@@ -362,7 +457,7 @@ export default function CheckoutPage() {
         if (draft.deliveryMethod) {
           setDeliveryMethod(draft.deliveryMethod);
         }
-        if (draft.paymentMethod === 'paystack' || draft.paymentMethod === 'klump' || draft.paymentMethod === 'crypto') {
+        if (draft.paymentMethod === 'paystack' || draft.paymentMethod === 'seerbit' || draft.paymentMethod === 'klump' || draft.paymentMethod === 'crypto') {
           setPaymentMethod(draft.paymentMethod);
         }
       }
@@ -379,6 +474,8 @@ export default function CheckoutPage() {
 
     const draft: CheckoutDraft = {
       customerDetails,
+      firstName: customerFirstName,
+      lastName: customerLastName,
       phoneDialCode,
       deliveryMethod,
       deliveryNotes,
@@ -388,6 +485,8 @@ export default function CheckoutPage() {
     sessionStorage.setItem(getCheckoutDraftKey(storeId), JSON.stringify(draft));
   }, [
     customerDetails,
+    customerFirstName,
+    customerLastName,
     deliveryMethod,
     deliveryNotes,
     loadedCheckoutDraftStoreId,
@@ -398,6 +497,10 @@ export default function CheckoutPage() {
 
   useEffect(() => {
     const fetchStoreFulfillmentModes = async () => {
+      setStoreSettingsLoaded(false);
+      setStoreSettingsValid(false);
+      setStoreSettingsStoreId(null);
+      setStoreBrand({ name: '', logo: null, colors: { primary: '#005B14', secondary: '#4FCA6A', accent: '#E8F5E9', text: '#111827' } });
       try {
         setIsLoadingModes(true);
         const response = await fetch(`/api/stores/${storeId}`);
@@ -406,25 +509,60 @@ export default function CheckoutPage() {
 
         if (result.status === 'success' && result.data?.storeDetails) {
           const storeDetails = result.data.storeDetails;
-          const businessType: string = storeDetails.business_type || '';
-          const isRestaurant = businessType === 'Restaurant/Food Service';
-          setIsFoodStore(isRestaurant);
+          setStoreCurrency(storeId, storeDetails.metadata);
+          const logo = typeof storeDetails.logo === 'string' ? storeDetails.logo : null;
+          setStoreBrand({
+            name: storeDetails.store_name || 'Store',
+            logo: logo
+              ? logo.startsWith('/') || logo.startsWith('http')
+                ? logo
+                : `${process.env.NEXT_PUBLIC_API_BASE_URL}${logo}`
+              : null,
+            colors: {
+              primary: storeDetails.metadata?.brand_color?.primary || '#005B14',
+              secondary: storeDetails.metadata?.brand_color?.secondary || '#4FCA6A',
+              accent: storeDetails.metadata?.brand_color?.accent || '#E8F5E9',
+              text: storeDetails.metadata?.brand_color?.text || '#111827',
+            },
+          });
+          const businessType: string = storeDetails.metadata?.v2?.business_type || storeDetails.business_type || '';
+          setIsFoodStore(isFoodBusinessType(businessType));
+          setIsV2Store(Boolean(storeDetails.metadata?.v2));
 
           const modes: string[] = storeDetails.enabled_fulfillment_modes || [];
           setEnabledFulfillmentModes(modes);
+          const configuredRates = storeDetails.metadata?.manual_shipping_rates;
+          if (Array.isArray(configuredRates)) {
+            setVendorDeliveryRates(
+              configuredRates.filter(
+                (rate: Partial<VendorDeliveryRate>): rate is VendorDeliveryRate =>
+                  typeof rate.id === 'string' &&
+                  typeof rate.location === 'string' &&
+                  typeof rate.rate === 'number' &&
+                  Number.isFinite(rate.rate) &&
+                  rate.rate > 0
+              )
+            );
+          }
           setDeliveryMethod(currentMethod =>
             currentMethod && modes.includes(currentMethod) ? currentMethod : null
           );
           setIsEditingDelivery(true);
+          setStoreSettingsValid(true);
+        } else {
+          throw new Error(result.message || 'Store details were not returned');
         }
       } catch (error) {
         console.error('❌ Error fetching store fulfillment modes:', error);
         toast.error('Failed to load delivery options');
-        setEnabledFulfillmentModes(['pickup']);
-        setDeliveryMethod(currentMethod => currentMethod === 'pickup' ? currentMethod : null);
+        setEnabledFulfillmentModes([]);
+        setDeliveryMethod(null);
+        setStoreSettingsValid(false);
         setIsEditingDelivery(true);
       } finally {
         setIsLoadingModes(false);
+        setStoreSettingsLoaded(true);
+        setStoreSettingsStoreId(storeId);
       }
     };
 
@@ -435,43 +573,62 @@ export default function CheckoutPage() {
     const fetchStorePaymentMethods = async () => {
       try {
         setIsLoadingPaymentMethods(true);
-        const response = await fetch(`/api/stores/${storeId}/payment-methods`);
+        setPaymentMethodsError('');
+        const response = isV2Store
+          ? await fetch(`/api/v2/payment-methods/stores/${encodeURIComponent(storeId)}`, { cache: 'no-store' })
+          : await fetch(`/api/stores/${storeId}/payment-methods`, { cache: 'no-store' });
         const result = await response.json();
 
         if (!response.ok || result.status === 'error') {
           throw new Error(result.message || 'Failed to fetch payment methods');
         }
 
-        const methods: StorePaymentMethod[] = Array.isArray(result.data) ? result.data : [];
-        setEnabledPaymentMethods(normalizePaymentMethods(methods));
+        const methods: StorePaymentMethod[] = Array.isArray(result.data)
+          ? result.data.map((method: { id?: string; provider?: string; available?: boolean }) => ({
+              provider: method.provider || method.id || '',
+              available: isV2Store ? true : method.available,
+            }))
+          : [];
+        const available = normalizePaymentMethods(methods);
+        setEnabledPaymentMethods(available);
+        setPaymentMethod((current) => {
+          if (available[current]) return current;
+          return available.paystack ? 'paystack' : available.seerbit ? 'seerbit' : available.klump ? 'klump' : available.crypto ? 'crypto' : 'paystack';
+        });
       } catch (error) {
         console.error('Error fetching payment methods:', error);
-        setEnabledPaymentMethods({ paystack: true, klump: false, crypto: false });
+        setEnabledPaymentMethods({ paystack: false, seerbit: false, klump: false, crypto: false });
+        setPaymentMethodsError(error instanceof Error ? error.message : 'Payment methods are unavailable.');
       } finally {
         setIsLoadingPaymentMethods(false);
       }
     };
 
-    if (storeId) fetchStorePaymentMethods();
-  }, [storeId]);
+    if (storeId && storeSettingsStoreId === storeId && storeSettingsValid) fetchStorePaymentMethods();
+    else if (storeSettingsStoreId === storeId && !storeSettingsValid) {
+      setEnabledPaymentMethods({ paystack: false, seerbit: false, klump: false, crypto: false });
+      setPaymentMethodsError('Store settings are unavailable. Refresh and try again.');
+    }
+  }, [isV2Store, storeId, storeSettingsStoreId, storeSettingsValid]);
 
   useEffect(() => {
     if (appliedCoupon && deliveryMethod === 'vendor') return;
     setSelectedQuote(null);
     setDeliveryQuote(null);
+    setCheckoutPricing(null);
   }, [appliedCoupon, deliveryMethod]);
 
   useEffect(() => {
-    if (!canUseKlump && paymentMethod === 'klump') {
-      setPaymentMethod('paystack');
+    if (paymentMethod === 'seerbit' && !enabledPaymentMethods.seerbit) {
+      setPaymentMethod(enabledPaymentMethods.paystack ? 'paystack' : enabledPaymentMethods.klump ? 'klump' : enabledPaymentMethods.crypto ? 'crypto' : 'paystack');
     }
-    if (paymentMethod === 'klump' && !enabledPaymentMethods.klump) {
-      setPaymentMethod('paystack');
+    if ((!canUseKlump || !enabledPaymentMethods.klump) && paymentMethod === 'klump') {
+      setPaymentMethod(enabledPaymentMethods.paystack ? 'paystack' : enabledPaymentMethods.seerbit ? 'seerbit' : enabledPaymentMethods.crypto ? 'crypto' : 'paystack');
     }
     if (paymentMethod === 'crypto' && !enabledPaymentMethods.crypto) {
-      setPaymentMethod('paystack');
+      setPaymentMethod(enabledPaymentMethods.paystack ? 'paystack' : enabledPaymentMethods.seerbit ? 'seerbit' : enabledPaymentMethods.klump ? 'klump' : 'paystack');
     }
-  }, [canUseKlump, enabledPaymentMethods.crypto, enabledPaymentMethods.klump, paymentMethod]);
+  }, [canUseKlump, enabledPaymentMethods.crypto, enabledPaymentMethods.klump, enabledPaymentMethods.paystack, enabledPaymentMethods.seerbit, paymentMethod]);
 
   useEffect(() => {
     if (paymentMethod !== 'crypto' || cryptoChains.length > 0) return;
@@ -574,9 +731,26 @@ export default function CheckoutPage() {
   }, [canUseKlump, isKlumpReady]);
 
   const handleEditAddress = () => setIsEditingAddress(true);
-  const handleSaveAddress = () => setIsEditingAddress(false);
-  const handleCancelEdit = () => setIsEditingAddress(false);
-  const handleCancelDeliveryEdit = () => setIsEditingDelivery(false);
+  const getCustomerName = () => `${customerFirstName.trim()} ${customerLastName.trim()}`.trim();
+  const hasCustomerDetails = Boolean(
+    customerFirstName.trim() &&
+    customerLastName.trim() &&
+    customerDetails.email.trim() &&
+    customerDetails.phone.trim() &&
+    customerDetails.address.trim() &&
+    customerDetails.city.trim() &&
+    customerDetails.state.trim() &&
+    customerDetails.post_code.trim() &&
+    customerDetails.country.trim()
+  );
+  const handleSaveAddress = () => {
+    if (!customerFirstName.trim() || !customerLastName.trim()) {
+      toast.error('First name and last name are required');
+      return;
+    }
+    setCustomerDetails((current) => ({ ...current, name: getCustomerName() }));
+    setIsEditingAddress(false);
+  };
 
   const handleInputChange = (field: keyof typeof customerDetails, value: string) => {
     setCustomerDetails(prev => {
@@ -614,29 +788,26 @@ export default function CheckoutPage() {
     return {
       code: String(result.data.code || code),
       amount,
+      discount_type: result.data.discount_type === "percentage" ? "percentage" : "fixed",
       store_id: result.data.store_id,
       store_name: result.data.store_name,
       startDate: result.data.startDate,
       expiryDate: result.data.expiryDate,
       usageLimit: result.data.usageLimit,
+      free_delivery: Boolean(result.data.free_delivery),
     };
   };
 
   const handleApplyCoupon = async () => {
     const normalizedCode = couponCode.trim().toUpperCase();
 
+    if (currentBranchSelection(storeId) === 'all') {
+      toast.error('Choose a branch above before applying a coupon. Product prices can differ by location.');
+      return;
+    }
+
     if (!normalizedCode) {
       toast.error('Enter a coupon code');
-      return;
-    }
-
-    if (!isFoodStore) {
-      toast.error('Coupon not approved for this storefront.');
-      return;
-    }
-
-    if (!enabledFulfillmentModes.includes('vendor')) {
-      toast.error('Coupon requires Vendor Delivery, which is not available for this storefront.');
       return;
     }
 
@@ -644,14 +815,39 @@ export default function CheckoutPage() {
 
     try {
       const coupon = await validateCouponCode(normalizedCode);
+      const selectedMethod = coupon.free_delivery ? 'vendor' : deliveryMethod || enabledFulfillmentModes[0];
+      if (coupon.free_delivery && !enabledFulfillmentModes.includes('vendor')) {
+        throw new Error('Coupon requires Vendor Delivery, which is not available for this storefront.');
+      }
+      if (!selectedMethod) throw new Error('Select a delivery method before applying this coupon.');
+      const isFoodOrder = isFood;
+      const previewResponse = await fetch(isFoodOrder ? '/api/orders/food/quote' : '/api/orders/quote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...(isFoodOrder ? buildFoodPayload() : buildBasePayload()),
+          delivery_method: selectedMethod,
+          coupon_code: coupon.code,
+        }),
+      });
+      const previewResult = await previewResponse.json();
+      if (!previewResponse.ok || !previewResult.data?.pricing) {
+        throw new Error(previewResult.message || 'Unable to calculate the updated checkout total.');
+      }
 
       setAppliedCoupon(coupon);
       setCouponCode(coupon.code);
-      setDeliveryMethod('vendor');
-      setSelectedQuote({ fee: 0, rate_card_id: null, name: 'Vendor Delivery' });
-      setDeliveryQuote(null);
-      setIsEditingDelivery(false);
-      toast.success(`Coupon applied successfully. ₦${coupon.amount.toLocaleString()} has been applied to your order.`);
+      setDeliveryMethod(selectedMethod as DeliveryMethodType);
+      if (coupon.free_delivery) setSelectedQuote({ fee: 0, rate_card_id: null, name: 'Vendor Delivery' });
+      setCheckoutPricing(previewResult.data.pricing);
+      if (coupon.free_delivery) {
+        setSelectedVendorDeliveryRate(null);
+        setDeliveryQuote(null);
+        setIsEditingDelivery(false);
+      }
+      toast.success(coupon.discount_type === "percentage"
+        ? `${coupon.amount}% coupon applied to your item subtotal.`
+        : `${formatStoreCurrency(coupon.amount)} coupon applied to your item subtotal.`);
     } catch (error) {
       setAppliedCoupon(null);
       toast.error(error instanceof Error ? error.message : 'Coupon not approved. Check the code and try again.');
@@ -665,15 +861,21 @@ export default function CheckoutPage() {
     setCouponCode('');
     setSelectedQuote(null);
     setDeliveryQuote(null);
+    setCheckoutPricing(null);
     setIsEditingDelivery(true);
   };
 
   const validateCheckout = () => {
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!deliveryMethod) { toast.error("Please select a delivery method"); return false; }
+    if (deliveryMethod === 'vendor' && vendorDeliveryRates.length > 0 && !appliedCoupon && !selectedVendorDeliveryRate) {
+      toast.error("Please select a vendor delivery location and price");
+      setShowVendorDeliveryModal(true);
+      return false;
+    }
     if (!emailRegex.test(customerDetails.email)) { toast.error("Please enter a valid email address"); return false; }
     if (customerDetails.phone.length < 7) { toast.error("Please enter a valid phone number"); return false; }
-    if (!customerDetails.name.trim()) { toast.error("Name is required"); return false; }
+    if (!customerFirstName.trim() || !customerLastName.trim()) { toast.error("First name and last name are required"); return false; }
     if (!customerDetails.address.trim()) { toast.error("Address is required"); return false; }
     if (!customerDetails.city.trim()) { toast.error("City is required"); return false; }
     if (!customerDetails.state.trim()) { toast.error("State / Region is required"); return false; }
@@ -683,7 +885,7 @@ export default function CheckoutPage() {
   };
 
   const getCustomerInfo = () => ({
-    name: customerDetails.name,
+    name: getCustomerName(),
     email: customerDetails.email,
     phone: `${phoneDialCode}${customerDetails.phone}`,
     address: customerDetails.address,
@@ -707,6 +909,9 @@ export default function CheckoutPage() {
   // ── Regular product payload ─────────────────────────────────────────────────
   const buildBasePayload = () => ({
     store_id: storeId,
+    sales_channel: "website",
+    sales_source: getSalesSource(storeId),
+    ...(currentBranchId(storeId) && { branch_id: currentBranchId(storeId) }),
     items: cart.map(item => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const orderItem: any = {
@@ -716,8 +921,13 @@ export default function CheckoutPage() {
         discount: 0,
         name: item.name,
       };
-      if (item.variant && (item.variant.size || item.variant.color)) {
-        orderItem.variant = { size: item.variant.size || "", color: item.variant.color || "" };
+      if (item.variant && (item.variant.size || item.variant.name || item.variant.color)) {
+        orderItem.variant = {
+          name: item.variant.name || "",
+          size: item.variant.size || item.variant.name || "",
+          color: item.variant.color || "",
+          sku: item.variant.sku || "",
+        };
       }
       return orderItem;
     }),
@@ -728,17 +938,25 @@ export default function CheckoutPage() {
     ...cryptoOptionField(),
     delivery_method: deliveryMethod,
     delivery_fee: deliveryFee,
+    ...(selectedVendorDeliveryRate && !appliedCoupon?.free_delivery && {
+      delivery_rate: {
+        id: selectedVendorDeliveryRate.id,
+        location: selectedVendorDeliveryRate.location,
+        fee: selectedVendorDeliveryRate.rate,
+      },
+    }),
     coupon_applied: Boolean(appliedCoupon),
     ...(appliedCoupon && {
       coupon_code: appliedCoupon.code,
       coupon: {
         code: appliedCoupon.code,
         coupon_value: appliedCoupon.amount,
+        discount_type: appliedCoupon.discount_type,
         applied_discount: couponDiscount,
-        unused_value: Math.max(appliedCoupon.amount - couponDiscount, 0),
+        unused_value: appliedCoupon.discount_type === "percentage" ? 0 : Math.max(appliedCoupon.amount - couponDiscount, 0),
         remaining_item_balance: remainingItemsTotal,
-        free_delivery: true,
-        required_delivery_method: 'vendor',
+        free_delivery: Boolean(appliedCoupon.free_delivery),
+        ...(appliedCoupon.free_delivery ? { required_delivery_method: 'vendor' } : {}),
       },
     }),
     customer_info: getCustomerInfo(),
@@ -748,6 +966,9 @@ export default function CheckoutPage() {
   // ── Food order payload ──────────────────────────────────────────────────────
   const buildFoodPayload = () => ({
     store_id: storeId,
+    sales_channel: "website",
+    sales_source: getSalesSource(storeId),
+    ...(currentBranchId(storeId) && { branch_id: currentBranchId(storeId) }),
     total_amount: orderPayloadItemsTotal,
     original_items_total: itemsTotal,
     total_items: cart.reduce((sum, item) => sum + item.quantity, 0),
@@ -755,17 +976,25 @@ export default function CheckoutPage() {
     ...cryptoOptionField(),
     delivery_method: deliveryMethod, // sends 'relay' or 'pickup' as-is to backend
     delivery_fee: deliveryFee,
+    ...(selectedVendorDeliveryRate && !appliedCoupon?.free_delivery && {
+      delivery_rate: {
+        id: selectedVendorDeliveryRate.id,
+        location: selectedVendorDeliveryRate.location,
+        fee: selectedVendorDeliveryRate.rate,
+      },
+    }),
     coupon_applied: Boolean(appliedCoupon),
     ...(appliedCoupon && {
       coupon_code: appliedCoupon.code,
       coupon: {
         code: appliedCoupon.code,
         coupon_value: appliedCoupon.amount,
+        discount_type: appliedCoupon.discount_type,
         applied_discount: couponDiscount,
-        unused_value: Math.max(appliedCoupon.amount - couponDiscount, 0),
+        unused_value: appliedCoupon.discount_type === "percentage" ? 0 : Math.max(appliedCoupon.amount - couponDiscount, 0),
         remaining_item_balance: remainingItemsTotal,
-        free_delivery: true,
-        required_delivery_method: 'vendor',
+        free_delivery: Boolean(appliedCoupon.free_delivery),
+        ...(appliedCoupon.free_delivery ? { required_delivery_method: 'vendor' } : {}),
       },
     }),
     customer_info: getCustomerInfo(),
@@ -804,8 +1033,19 @@ export default function CheckoutPage() {
 
   // ── Quote — for sendbox, gig, and relay ───────────────────────────────────
   const handleSaveDelivery = async () => {
+    if (currentBranchSelection(storeId) === 'all') {
+      toast.error('Choose a branch above before requesting delivery rates. Fulfillment depends on the branch.');
+      return;
+    }
+
     if (!deliveryMethod) {
       toast.error('Please select a delivery method');
+      return;
+    }
+
+    if (deliveryMethod === 'vendor' && vendorDeliveryRates.length > 0 && !appliedCoupon && !selectedVendorDeliveryRate) {
+      toast.error('Please select a vendor delivery location and price');
+      setShowVendorDeliveryModal(true);
       return;
     }
 
@@ -838,6 +1078,7 @@ export default function CheckoutPage() {
 
       const method = result.data?.delivery_method;
       const quoteData = result.data?.quote;
+      if (result.data?.pricing) setCheckoutPricing(result.data.pricing);
 
       if (isFood) {
         const orderKey = result.data?.orderKey;
@@ -851,7 +1092,7 @@ export default function CheckoutPage() {
 
         if (deliveryMethod === 'vendor' || method === 'vendor') {
           setSelectedQuote({
-            fee: 0,
+            fee: appliedCoupon ? 0 : selectedVendorDeliveryRate?.rate || 0,
             rate_card_id: null,
             name: 'Vendor Delivery',
             orderKey,
@@ -879,7 +1120,7 @@ export default function CheckoutPage() {
         const quoteName = typeof relayQuote?.name === 'string' ? relayQuote.name : 'Relay by Chowdeck';
 
         setSelectedQuote({ fee, rate_card_id: rateCardId, name: quoteName, orderKey });
-        toast.success(`Relay delivery fee: ₦${fee.toLocaleString()} added to total`);
+        toast.success(`Relay delivery fee: ${formatStoreCurrency(fee)} added to total`);
         return;
       }
 
@@ -893,13 +1134,17 @@ export default function CheckoutPage() {
         if (!gigQuote || !gigQuote.fee) throw new Error('Invalid GIG quote response');
         setDeliveryQuote({ gigQuote, deliveryMethod: 'gig' });
         setSelectedQuote({ fee: gigQuote.fee, rate_card_id: null, name: 'GIG Logistics' });
-        toast.success(`GIG delivery fee: ₦${gigQuote.fee.toLocaleString()} added to total`);
+        toast.success(`GIG delivery fee: ${formatStoreCurrency(gigQuote.fee)} added to total`);
       } else if (method === 'relay') {
         // Relay quote — same shape as GIG (single fee, no rate_card_id)
         const relayFee = typeof quoteData?.fee === 'number' ? quoteData.fee : quoteData;
         const fee = typeof relayFee === 'number' ? relayFee : 0;
         setSelectedQuote({ fee, rate_card_id: null, name: 'Relay by Chowdeck' });
-        toast.success(`Relay delivery fee: ₦${fee.toLocaleString()} added to total`);
+        toast.success(`Relay delivery fee: ${formatStoreCurrency(fee)} added to total`);
+      } else if (method === 'vendor' || method === 'pickup') {
+        const fee = method === 'vendor' ? selectedVendorDeliveryRate?.rate || 0 : 0;
+        setSelectedQuote({ fee, rate_card_id: null, name: method === 'vendor' ? 'Vendor Delivery' : 'Store Pickup' });
+        setIsEditingDelivery(false);
       } else {
         toast.error('Unsupported delivery method returned');
       }
@@ -914,15 +1159,18 @@ export default function CheckoutPage() {
   const handleSelectSendboxQuote = (quote: SendboxQuote) => {
     setSelectedQuote({ fee: quote.fee, rate_card_id: quote.rate_card_id, name: quote.name });
     setShowSendboxModal(false);
-    toast.success(`${quote.name} selected — ₦${quote.fee.toLocaleString()} delivery fee added`);
+    toast.success(`${quote.name} selected — ${formatStoreCurrency(quote.fee)} delivery fee added`);
   };
 
   // ── Order creation ──────────────────────────────────────────────────────────
   const createOrder = async () => {
+    const checkoutSessionId = getOrCreateCheckoutSessionId(storeId);
     if (isFood) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const payload: any = { ...buildFoodPayload() };
-      if (!hasCouponVendorDelivery && !selectedQuote?.orderKey) {
+      const payload: any = { ...buildFoodPayload(), checkout_session_id: checkoutSessionId };
+      const hasSavedVendorDelivery = deliveryMethod === 'vendor' &&
+        (vendorDeliveryRates.length === 0 || Boolean(selectedVendorDeliveryRate));
+      if (!hasCouponVendorDelivery && !hasSavedVendorDelivery && !selectedQuote?.orderKey) {
         throw new Error('Please save delivery details to prepare this food order');
       }
       if (!appliedCoupon && selectedQuote?.orderKey) {
@@ -939,11 +1187,13 @@ export default function CheckoutPage() {
       const result = await response.json();
       if (!response.ok) throw new Error(result.message || `Failed to create food order: ${response.status}`);
       if (result.status !== 'success') throw new Error(result.message || 'Food order creation failed');
+      sessionStorage.removeItem(getCheckoutSessionKey(storeId));
+      sessionStorage.removeItem(getTrackedCheckoutKey(storeId));
       return result;
     }
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const payload: any = { ...buildBasePayload() };
+    const payload: any = { ...buildBasePayload(), checkout_session_id: checkoutSessionId };
     if (deliveryMethod === 'sendbox' && selectedQuote?.rate_card_id) {
       payload.rate_card_id = selectedQuote.rate_card_id;
     }
@@ -956,6 +1206,8 @@ export default function CheckoutPage() {
     const result = await response.json();
     if (!response.ok) throw new Error(result.message || `Failed to create order: ${response.status}`);
     if (result.status !== 'success') throw new Error(result.message || 'Order creation failed');
+    sessionStorage.removeItem(getCheckoutSessionKey(storeId));
+    sessionStorage.removeItem(getTrackedCheckoutKey(storeId));
     return result;
   };
 
@@ -1056,7 +1308,15 @@ export default function CheckoutPage() {
   };
 
   const handleProceedToPayment = async () => {
+    if (currentBranchSelection(storeId) === 'all') {
+      toast.error('Choose a branch above before continuing. Product prices and availability are branch-specific.');
+      return;
+    }
     if (!validateCheckout()) return;
+    if (!isZeroBalanceOrder && (!enabledPaymentMethods[paymentMethod] || isLoadingPaymentMethods)) {
+      toast.error('Select an available payment method before continuing.');
+      return;
+    }
     if (paymentMethod === 'crypto' && !isZeroBalanceOrder && (!selectedCryptoChain || !selectedCryptoCurrency)) {
       toast.error('Please select a crypto network and currency before continuing.');
       return;
@@ -1070,7 +1330,7 @@ export default function CheckoutPage() {
     try {
       if (appliedCoupon) {
         const freshCoupon = await validateCouponCode(appliedCoupon.code);
-        if (freshCoupon.amount !== appliedCoupon.amount) {
+        if (freshCoupon.amount !== appliedCoupon.amount || freshCoupon.discount_type !== appliedCoupon.discount_type) {
           throw new Error('Coupon value changed. Please apply the coupon again.');
         }
         setAppliedCoupon(freshCoupon);
@@ -1148,6 +1408,7 @@ export default function CheckoutPage() {
           deliveryNotes,
           orderData: orderResult,
           paymentReference,
+          paymentProvider: paymentMethod,
           coupon: appliedCoupon,
         }));
 
@@ -1202,16 +1463,22 @@ export default function CheckoutPage() {
     return (
       <div className='mb-6'>
         <Label className='text-xs mb-3 block'>Delivery Method *</Label>
-        <RadioGroup
+          <RadioGroup
           value={deliveryMethod ?? undefined}
           onValueChange={(value) => {
-            if (appliedCoupon && value !== 'vendor') {
+            if (appliedCoupon?.free_delivery && value !== 'vendor') {
               toast.error('This coupon requires Vendor Delivery.');
               return;
             }
             setDeliveryMethod(value as DeliveryMethodType);
             setSelectedQuote(null);
             setDeliveryQuote(null);
+            setSelectedVendorDeliveryRate(null);
+            if (value === 'vendor' && !appliedCoupon && vendorDeliveryRates.length > 0) {
+              setVendorDeliverySearch('');
+              setShowShippingMethodModal(false);
+              setShowVendorDeliveryModal(true);
+            }
           }}
           className="space-y-3"
           disabled={!isEditingDelivery}
@@ -1241,7 +1508,7 @@ export default function CheckoutPage() {
           <div className="mt-3 p-3 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg flex items-center justify-between">
             <div>
               <p className="text-xs font-medium text-green-700 dark:text-green-400">✓ {selectedQuote.name}</p>
-              <p className="text-xs text-green-600 dark:text-green-500">Delivery fee: ₦{selectedQuote.fee.toLocaleString()}</p>
+              <p className="text-xs text-green-600 dark:text-green-500">Delivery fee: {formatStoreCurrency(selectedQuote.fee)}</p>
             </div>
             {needsQuote && !isEditingDelivery && (
               <button
@@ -1257,39 +1524,86 @@ export default function CheckoutPage() {
     );
   };
 
-  const shipmentLabel = (method: DeliveryMethodType | null) => {
-    if (!method) return 'Select delivery method';
-    if (method === 'relay') return 'Relay by Chowdeck';
-    if (method === 'pickup') return 'Store Pickup';
-    if (method === 'vendor') return 'Fulfilled By Vendor';
-    if (method === 'gig') return 'GIG Logistics';
-    return 'Door Delivery';
+  useEffect(() => {
+    if (!isEditingDelivery && !isFetchingQuote && (selectedQuote || !needsQuote)) {
+      setShowShippingMethodModal(false);
+    }
+  }, [isEditingDelivery, isFetchingQuote, selectedQuote, needsQuote]);
+
+  const vendorBrand = <VendorBrand storeId={storeId} brand={storeBrand} />;
+  const updateCheckoutQuantity = (id: string | number, quantity: number) => {
+    updateQuantity(id, quantity);
+    setCheckoutPricing(null);
+    if (needsQuote && !hasCouponVendorDelivery) {
+      setSelectedQuote(null);
+      setDeliveryQuote(null);
+      setIsEditingDelivery(true);
+    }
   };
 
   return (
-    <div className='flex flex-col bg-[#FCFCFC]'>
+    <div data-storefront-theme className='min-h-screen bg-white text-[var(--store-text)]'>
       {/* Mobile Header */}
-      <div className='md:hidden p-4 sticky top-0 bg-white dark:bg-background z-10'>
+      <div className='sticky top-0 z-10 border-b bg-white p-4 md:px-8'>
         <div className='flex items-center justify-between'>
-          <Link href={`/storefront/${storeId}`}><Logo /></Link>
+          {vendorBrand}
           <div className='flex gap-2'><CartButton /></div>
         </div>
       </div>
 
-      <div className='p-6 flex flex-col md:flex-row justify-between gap-4 md:h-screen md:overflow-hidden'>
+      <div className='mx-auto flex max-w-[1440px] flex-col gap-8 px-4 py-8 md:flex-row md:px-8 md:py-12'>
         {/* Left: Order Summary */}
-        <div className={`w-full md:w-[45%] md:overflow-y-auto md:h-full order-2 md:order-1 ${isSearchingOnMobile ? 'hidden' : 'block'}`}>
-          <Card className='shadow-none border-[#F5F5F5] dark:border-[#1F1F1F]'>
-            <CardContent className='pb-2 border-b border-[#F5F5F5] dark:border-[#1F1F1F] space-y-4 pt-6'>
-              <h3 className='font-semibold'>Order Summary</h3>
-              <div className='flex items-center justify-between'>
-                <span className='text-sm'>Item&apos;s total ({cart.length})</span>
-                <span className='text-sm'>₦{itemsTotal.toLocaleString()}</span>
+        <div className={`order-2 w-full min-w-0 md:w-1/2 ${isSearchingOnMobile ? 'hidden' : 'block'}`}>
+          
+          <Card className='gap-0 rounded-none border-0 bg-[#F7F7F7] py-6 shadow-none'>
+            <CardContent className='space-y-4 px-5 pb-2 sm:px-7'>
+              <h3 className='pb-5 text-center text-2xl font-semibold uppercase'>Your order</h3>
+              <div className='bg-white px-4'>
+                <div className='flex justify-between border-b border-dashed py-4 text-xs font-semibold uppercase'><span>Product</span><span>Subtotal</span></div>
+                {cart.map((item) => (
+                  <div key={item.id} className='flex items-start gap-3 border-b border-dashed py-4'>
+                    <Image src={item.image} alt={item.name} width={72} height={84} className='h-20 w-16 shrink-0 object-cover' />
+                    <div className='min-w-0 flex-1'>
+                      <p className='break-words text-sm font-medium leading-5'>{item.name}</p>
+                      {item.variant && <p className='mt-1 text-xs text-gray-500'>Selected option: {getCartVariantLabel(item.variant)}</p>}
+                      {item.foodSelection?.type === 'Customizable' && (
+                        <div className='mt-1 space-y-0.5 text-xs text-gray-500'>
+                          <p>Serving: {item.foodSelection.servingLabel || item.foodSelection.servingType || 'Selected'} × {item.quantity}</p>
+                          {item.foodSelection.addOnGroup?.flatMap(group => group.addOnGroupOption).length ? (
+                            <p>Add-ons: {item.foodSelection.addOnGroup.flatMap(group => group.addOnGroupOption).map(option => `${option.name || 'Option'} × ${option.quantity}`).join(', ')}</p>
+                          ) : null}
+                        </div>
+                      )}
+                      <div className='mt-2 inline-flex items-center border'>
+                        <button type='button' aria-label={`Decrease ${item.name} quantity`} className='flex h-8 w-8 items-center justify-center' disabled={item.quantity <= 1 || isProcessingPayment} onClick={() => updateCheckoutQuantity(item.id, item.quantity - 1)}><Minus className='h-3.5 w-3.5' /></button>
+                        <span className='flex h-8 min-w-8 items-center justify-center border-x text-sm'>{item.quantity}</span>
+                        <button type='button' aria-label={`Increase ${item.name} quantity`} className='flex h-8 w-8 items-center justify-center' disabled={isProcessingPayment} onClick={() => updateCheckoutQuantity(item.id, item.quantity + 1)}><Plus className='h-3.5 w-3.5' /></button>
+                      </div>
+                    </div>
+                    <span className='shrink-0 text-xs sm:text-sm'>{formatStoreCurrency(item.price * item.quantity)}</span>
+                  </div>
+                ))}
               </div>
+              <div className='flex items-center justify-between'>
+                <span className='text-sm'>Subtotal</span>
+                <span className='text-sm'>{formatStoreCurrency(baseItemsTotal)}</span>
+              </div>
+              {markupTotal > 0 && (
+                <div className='flex items-center justify-between'>
+                  <span className='text-sm'>Product markup</span>
+                  <span className='text-sm'>{formatStoreCurrency(markupTotal)}</span>
+                </div>
+              )}
+              {platformFee > 0 && (
+                <div className='flex items-center justify-between'>
+                  <span className='text-sm'>Swiftree platform fee</span>
+                  <span className='text-sm'>{formatStoreCurrency(platformFee)}</span>
+                </div>
+              )}
               {selectedQuote && (
                 <div className='flex items-center justify-between'>
                   <span className='text-sm'>Delivery Fee ({selectedQuote.name})</span>
-                  <span className='text-sm'>{appliedCoupon ? 'Free' : `₦${selectedQuote.fee.toLocaleString()}`}</span>
+                  <span className='text-sm'>{appliedCoupon ? 'Free' : formatStoreCurrency(selectedQuote.fee)}</span>
                 </div>
               )}
               {appliedCoupon && !selectedQuote && (
@@ -1301,12 +1615,12 @@ export default function CheckoutPage() {
               {appliedCoupon && (
                 <>
                   <div className='flex items-center justify-between'>
-                    <span className='text-sm'>Coupon ({appliedCoupon.code})</span>
-                    <span className='text-sm text-[#4FCA6A]'>-₦{couponDiscount.toLocaleString()}</span>
+                    <span className='text-sm'>Coupon ({appliedCoupon.code}{appliedCoupon.discount_type === 'percentage' ? ` · ${appliedCoupon.amount}%` : ''})</span>
+                    <span className='text-sm text-[#4FCA6A]'>-{formatStoreCurrency(couponDiscount)}</span>
                   </div>
                   <div className='flex items-center justify-between'>
                     <span className='text-sm'>Remaining item balance</span>
-                    <span className='text-sm'>₦{remainingItemsTotal.toLocaleString()}</span>
+                    <span className='text-sm'>{formatStoreCurrency(remainingItemsTotal)}</span>
                   </div>
                 </>
               )}
@@ -1316,13 +1630,8 @@ export default function CheckoutPage() {
                   <span>Calculated after saving delivery</span>
                 </div>
               )}
-              <div className='flex items-center justify-between border-t pt-2'>
-                <span className='text-sm font-semibold'>Total Amount</span>
-                <h4 className='font-bold'>₦{total.toLocaleString()}</h4>
-              </div>
             </CardContent>
             <CardContent className='pb-2 border-b border-[#F5F5F5] dark:border-[#1F1F1F] space-y-3 pt-4'>
-              <Label className='text-xs block'>Payment Method</Label>
               <div className="space-y-3 rounded-lg border border-[#F5F5F5] p-3 dark:border-[#1F1F1F]">
                 <Label className='text-xs mb-1'>Have a coupon code?</Label>
                 <div className="flex flex-col gap-2 sm:flex-row">
@@ -1352,55 +1661,55 @@ export default function CheckoutPage() {
                   )}
                 </div>
                 {appliedCoupon && (
-                  <div className="rounded-lg border border-[#4FCA6A]/30 bg-[#4FCA6A]/10 p-3 text-sm text-[#2E7D42]">
-                    Coupon applied successfully. ₦{couponDiscount.toLocaleString()} has been applied to your order.
+                  <div className="rounded-lg border border-[var(--store-secondary)]/30 bg-[var(--store-secondary)]/10 p-3 text-sm text-[#2E7D42]">
+                    {appliedCoupon.discount_type === 'percentage'
+                      ? `${appliedCoupon.amount}% coupon applied. ${formatStoreCurrency(couponDiscount)} off the item subtotal.`
+                      : `${formatStoreCurrency(couponDiscount)} coupon discount applied to the item subtotal.`}
                   </div>
                 )}
               </div>
+              <div className='flex items-center justify-between border-y border-dashed py-4 text-xl font-semibold'>
+                <span>Total to pay</span><span>{formatStoreCurrency(total)}</span>
+              </div>
+              {!isZeroBalanceOrder && <h3 className='pt-4 text-2xl font-semibold'>Choose Payment Method</h3>}
               {isZeroBalanceOrder ? (
-                <div className="rounded-lg border border-[#4FCA6A]/30 bg-[#4FCA6A]/10 p-3 text-sm text-[#2E7D42]">
+                <div className="rounded-lg border border-[var(--store-secondary)]/30 bg-[var(--store-secondary)]/10 p-3 text-sm text-[#2E7D42]">
                   Fully covered by coupon. No payment gateway is required.
                 </div>
               ) : (
                 <>
-                  <RadioGroup
-                    value={paymentMethod}
-                    onValueChange={(value) => setPaymentMethod(value as PaymentMethodType)}
-                    className="space-y-3"
-                  >
+                  <div role="group" aria-label="Payment method" className="grid grid-cols-2 gap-3">
                     {enabledPaymentMethods.paystack && (
-                      <div className="flex items-start space-x-2">
-                        <RadioGroupItem value="paystack" id="paystack" />
-                        <Label htmlFor="paystack" className="text-sm font-normal cursor-pointer">
-                          Paystack
-                          <span className="block text-xs text-[#A0A0A0]">Pay now with card, transfer, or bank options.</span>
-                        </Label>
-                      </div>
+                      <button type="button" aria-label="Paystack" aria-pressed={paymentMethod === 'paystack'}
+                        onClick={() => setPaymentMethod('paystack')}
+                        className={`flex min-h-16 min-w-0 items-center justify-center rounded-lg border-2 px-3 py-4 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--store-primary)] focus-visible:ring-offset-2 ${paymentMethod === 'paystack' ? 'border-[var(--store-primary)] bg-[var(--store-primary)] text-[var(--store-button-text)]' : 'border-[#E5E7EB] bg-white hover:border-[var(--store-primary)]/50'}`}>
+                        <span aria-hidden="true" className="[&>svg]:max-w-full"><PaystackLogo /></span>
+                      </button>
+                    )}
+                    {enabledPaymentMethods.seerbit && (
+                      <button type="button" aria-pressed={paymentMethod === 'seerbit'}
+                        onClick={() => setPaymentMethod('seerbit')}
+                        className={`flex min-h-16 min-w-0 items-center justify-center rounded-lg border-2 px-3 py-4 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--store-primary)] focus-visible:ring-offset-2 ${paymentMethod === 'seerbit' ? 'border-[var(--store-primary)] bg-[var(--store-primary)] text-[var(--store-button-text)]' : 'border-[#E5E7EB] bg-white hover:border-[var(--store-primary)]/50'}`}>
+                        SeerBit
+                      </button>
                     )}
                     {canUseKlump && enabledPaymentMethods.klump && (
-                      <div className="flex items-start space-x-2">
-                        <RadioGroupItem value="klump" id="klump" />
-                        <Label htmlFor="klump" className="text-sm font-normal cursor-pointer">
-                          Klump
-                          <span className="block text-xs text-[#A0A0A0]">
-                            {isKlumpReady
-                              ? 'Buy now, pay later. Available for non-food vendors only.'
-                              : 'Buy now, pay later. Checkout will open after you continue.'}
-                          </span>
-                        </Label>
-                      </div>
+                      <button type="button" aria-pressed={paymentMethod === 'klump'}
+                        onClick={() => setPaymentMethod('klump')}
+                        className={`flex min-h-16 min-w-0 items-center justify-center rounded-lg border-2 px-3 py-4 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--store-primary)] focus-visible:ring-offset-2 ${paymentMethod === 'klump' ? 'border-[var(--store-primary)] bg-[var(--store-primary)] text-[var(--store-button-text)]' : 'border-[#E5E7EB] bg-white hover:border-[var(--store-primary)]/50'}`}>
+                        Klump
+                      </button>
                     )}
                     {enabledPaymentMethods.crypto && (
-                      <div className="space-y-3">
-                        <div className="flex items-start space-x-2">
-                          <RadioGroupItem value="crypto" id="crypto" />
-                          <Label htmlFor="crypto" className="text-sm font-normal cursor-pointer">
-                            Crypto
-                            <span className="block text-xs text-[#A0A0A0]">Pay with a supported cryptocurrency.</span>
-                          </Label>
-                        </div>
-                        {paymentMethod === 'crypto' && (
-                          <div className="grid grid-cols-1 gap-3 pl-6 sm:grid-cols-2">
+                      <button type="button" aria-pressed={paymentMethod === 'crypto'}
+                        onClick={() => setPaymentMethod('crypto')}
+                        className={`flex min-h-16 min-w-0 items-center justify-center rounded-lg border-2 px-3 py-4 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--store-primary)] focus-visible:ring-offset-2 ${paymentMethod === 'crypto' ? 'border-[var(--store-primary)] bg-[var(--store-primary)] text-[var(--store-button-text)]' : 'border-[#E5E7EB] bg-white hover:border-[var(--store-primary)]/50'}`}>
+                        Crypto
+                      </button>
+                    )}
+                  </div>
+                        {enabledPaymentMethods.crypto && paymentMethod === 'crypto' && (
+                          <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
                             <div className="space-y-1.5">
                               <Label className="text-xs">Network</Label>
                               <Select value={selectedCryptoChain} onValueChange={setSelectedCryptoChain}>
@@ -1439,11 +1748,14 @@ export default function CheckoutPage() {
                             )}
                           </div>
                         )}
-                      </div>
-                    )}
-                  </RadioGroup>
                   {isLoadingPaymentMethods && (
                     <p className="text-xs text-[#A0A0A0]">Loading store payment methods...</p>
+                  )}
+                  {!isLoadingPaymentMethods && paymentMethodsError && (
+                    <p role="alert" className="text-sm text-red-600">{paymentMethodsError}</p>
+                  )}
+                  {!isLoadingPaymentMethods && !paymentMethodsError && !Object.values(enabledPaymentMethods).some(Boolean) && (
+                    <p role="alert" className="text-sm text-red-600">No online payment method is currently enabled for this store.</p>
                   )}
                   {canUseKlump && enabledPaymentMethods.klump && <div id="klump__checkout" className="hidden" />}
                   {canUseKlump && enabledPaymentMethods.klump && (
@@ -1459,12 +1771,14 @@ export default function CheckoutPage() {
             </CardContent>
             <CardFooter className='pt-4'>
               <Button
-                className='w-full bg-[#4FCA6A] hover:bg-[#45b85e]'
+                className='h-14 w-full rounded-none bg-[var(--store-primary)] text-base text-[var(--store-button-text)] hover:brightness-90'
                 onClick={handleProceedToPayment}
                 disabled={
                   isProcessingPayment ||
                   cart.length === 0 ||
                   isLoadingModes ||
+                  !storeSettingsLoaded ||
+                  (!isZeroBalanceOrder && (isLoadingPaymentMethods || !Object.values(enabledPaymentMethods).some(Boolean))) ||
                   isFetchingQuote ||
                   !deliveryMethod ||
                   (needsQuote && !selectedQuote && !hasCouponVendorDelivery)
@@ -1497,160 +1811,70 @@ export default function CheckoutPage() {
         </div>
 
         {/* Right: Forms */}
-        <div className='w-full md:w-[55%] md:overflow-y-auto md:h-full order-1 md:order-2'>
-          <div className='hidden md:flex items-center justify-between mb-6 sticky top-0 bg-[#FCFCFC] z-10 pb-4'>
-            <Link href={`/storefront/${storeId}`}><Logo /></Link>
-            <div className='flex gap-2'><CartButton /></div>
-          </div>
+        <div className='order-1 w-full min-w-0 md:w-1/2'>
 
-          {/* 1. Customer Address */}
-          <Card className='shadow-none border-[#F5F5F5] dark:border-[#1F1F1F]'>
-            <CardHeader className='flex flex-row items-center justify-between border-b border-[#F5F5F5] dark:border-[#1F1F1F]'>
-              <h3 className='font-semibold'>1. CUSTOMER ADDRESS</h3>
-              {!isEditingAddress ? (
-                <Button variant="outline" className='text-[#4FCA6A]' onClick={handleEditAddress}>
-                  Change <EditIcon />
-                </Button>
-              ) : (
-                <div className='flex items-center gap-2'>
-                  <Button variant="outline" onClick={handleCancelEdit}><X /> <span className="hidden sm:inline ml-2">Cancel</span></Button>
-                  <Button onClick={handleSaveAddress}><SaveIcon className="hidden sm:inline ml-2" /> <span>Save Changes</span></Button>
-                </div>
-              )}
+          {/* 1. Delivery details */}
+          <Card className='gap-0 border-0 p-0 shadow-none'>
+            <CardHeader className='px-0 pb-4'>
+              <h3 className='text-2xl font-semibold'>Delivery Details</h3>
             </CardHeader>
 
-            <CardContent className='pt-6 space-y-4'>
-              <div>
-                <Label className='text-xs mb-1'>Full Name *</Label>
-                <Input disabled={!isEditingAddress} value={customerDetails.name} onChange={e => handleInputChange('name', e.target.value)} placeholder="Enter your full name" />
+            <CardContent className='rounded-lg border border-[#D9DDE1] bg-[#F8F9FA] p-6'>
+              <div className='flex justify-center'>
+                <Button variant='outline' className='h-12 rounded-none border-[var(--store-primary)] bg-white px-6 text-[var(--store-primary)]' onClick={handleEditAddress}>
+                  {hasCustomerDetails ? 'Change delivery details' : 'Add delivery details'}
+                </Button>
               </div>
-              <div>
-                <Label className='text-xs mb-1'>Email *</Label>
-                <Input type='email' disabled={!isEditingAddress} value={customerDetails.email} onChange={e => handleInputChange('email', e.target.value)} placeholder="your@email.com" />
-              </div>
-              <div>
-                <Label className='text-xs mb-1'>Phone Number *</Label>
-                <div className="flex">
-                  <Select value={phoneDialCode} onValueChange={setPhoneDialCode} disabled={!isEditingAddress}>
-                    <SelectTrigger className="w-[120px] rounded-r-none border-r-0 focus:ring-0 flex-shrink-0">
-                      <SelectValue>
-                        <span className="flex items-center gap-1.5">
-                          <span>{PHONE_CODES.find(c => c.dial === phoneDialCode)?.flag ?? '🏳'}</span>
-                          <span className="text-xs font-mono">{phoneDialCode}</span>
-                        </span>
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectContent className="max-h-[260px]">
-                      {PHONE_CODES.map((country, index) => (
-                        <SelectItem key={`${country.code}-${index}`} value={country.dial}>
-                          <span className="flex items-center gap-2">
-                            <span>{country.flag}</span>
-                            <span className="text-xs text-muted-foreground font-mono w-10 flex-shrink-0">{country.dial}</span>
-                            <span className="text-sm">{country.name}</span>
-                          </span>
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Input type="tel" disabled={!isEditingAddress} value={customerDetails.phone} onChange={e => handleInputChange('phone', e.target.value)} placeholder="8012345678" className="rounded-l-none flex-1" />
+              {hasCustomerDetails ? (
+                <div className='mt-5 grid gap-3 text-sm text-[#4B5563] sm:grid-cols-2'>
+                  <div><p className='text-xs text-[#A0A0A0]'>Customer</p><p className='font-medium text-foreground'>{getCustomerName()}</p></div>
+                  <div><p className='text-xs text-[#A0A0A0]'>Phone</p><p className='font-medium text-foreground'>{phoneDialCode} {customerDetails.phone}</p></div>
+                  <div><p className='text-xs text-[#A0A0A0]'>Email</p><p className='break-all font-medium text-foreground'>{customerDetails.email}</p></div>
+                  <div><p className='text-xs text-[#A0A0A0]'>Delivery address</p><p className='font-medium text-foreground'>{customerDetails.address}, {customerDetails.city}, {customerDetails.state}</p></div>
                 </div>
-              </div>
-              <div>
-                <Label className='text-xs mb-1'>Delivery Address *</Label>
-                <Input disabled={!isEditingAddress} value={customerDetails.address} onChange={e => handleInputChange('address', e.target.value)} placeholder="Enter your complete address" />
-              </div>
-              <div className='grid grid-cols-1 md:grid-cols-2 gap-4'>
-                <div>
-                  <Label className='text-xs mb-1'>City *</Label>
-                  <Input disabled={!isEditingAddress} value={customerDetails.city} onChange={e => handleInputChange('city', e.target.value)} placeholder="e.g., Lagos" />
-                </div>
-                <div>
-                  <StateRegionSelect countryCode={customerDetails.country} value={customerDetails.state} onChange={(value) => handleInputChange('state', value)} disabled={!isEditingAddress} />
-                </div>
-              </div>
-              <div className='grid grid-cols-1 md:grid-cols-2 gap-4'>
-                <div>
-                  <Label className='text-xs mb-1'>Post Code *</Label>
-                  <Input disabled={!isEditingAddress} value={customerDetails.post_code} onChange={e => handleInputChange('post_code', e.target.value)} placeholder="e.g., 100001" />
-                </div>
-                <div>
-                  <Label className='text-xs mb-1'>Country *</Label>
-                  <Select disabled={!isEditingAddress} value={customerDetails.country} onValueChange={(value) => handleInputChange('country', value)}>
-                    <SelectTrigger className='w-full'><SelectValue placeholder="Select country" /></SelectTrigger>
-                    <SelectContent className="max-h-[300px]">
-                      {Object.entries(countryToCode).map(([name, code]) => (
-                        <SelectItem key={code} value={code}>{name}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
+              ) : (
+                null
+              )}
             </CardContent>
           </Card>
 
           {/* 2. Delivery Details */}
-          <Card className='shadow-none mt-6 border-[#F5F5F5] dark:border-[#1F1F1F]'>
-            <CardHeader className='flex flex-row items-center justify-between border-b border-[#F5F5F5] dark:border-[#1F1F1F]'>
-              <h3 className='font-semibold'>2. DELIVERY DETAILS</h3>
-              {!isEditingDelivery ? (
-                <Button variant="outline" className='text-[#4FCA6A]' onClick={() => setIsEditingDelivery(true)}>
-                  Change <EditIcon />
-                </Button>
-              ) : (
-                <div className='flex items-center gap-2'>
-                  <Button variant="outline" onClick={handleCancelDeliveryEdit}><X /> <span className="hidden sm:inline ml-2">Cancel</span></Button>
-                  <Button onClick={handleSaveDelivery} disabled={isFetchingQuote}>
-                    {isFetchingQuote ? (
-                      <><Loader2 className='w-4 h-4 mr-2 animate-spin' /> Getting quote...</>
-                    ) : (
-                      <><SaveIcon className="hidden sm:inline ml-2" /> <span>Save Changes</span></>
-                    )}
-                  </Button>
-                </div>
-              )}
-            </CardHeader>
-
-            <CardContent className='pt-6'>
-              <DeliveryMethodSection />
+          <Card className='mt-7 gap-0 border-0 p-0 shadow-none'>
+            <CardContent className='p-0'>
 
               <div className='mb-4'>
-                <Label className='text-xs mb-1'>Delivery Notes (Optional)</Label>
+                <Label className='mb-3 block text-sm'>Note for merchant</Label>
                 <div className='relative'>
                   <textarea
                     className='w-full min-h-[100px] px-3 py-2 text-sm border border-[#E0E0E0] rounded-md resize-none focus:outline-none focus:ring-2 focus:ring-[#4FCA6A] disabled:bg-gray-50'
-                    disabled={!isEditingDelivery}
                     value={deliveryNotes}
                     onChange={handleNotesChange}
-                    placeholder="Add any special instructions..."
+                    placeholder="Add any extra information for the merchant"
                     maxLength={200}
                   />
                   <span className='absolute bottom-2 right-3 text-xs text-[#A0A0A0]'>{deliveryNotes.length}/200</span>
                 </div>
               </div>
 
-              <div className='flex gap-4 overflow-x-auto pb-2 scrollbar-hide'>
-                {cart.map((item, index) => (
-                  <div key={item.id} className='flex-shrink-0 w-[280px]'>
-                    <div className='flex justify-between items-center'>
-                      <p className='text-sm font-medium'>Shipment {index + 1}/{cart.length}</p>
-                      <span className='text-xs text-[#A0A0A0]'>{shipmentLabel(deliveryMethod)}</span>
-                    </div>
-                    <div className='border border-[#E0E0E0] rounded-lg p-4 mt-2'>
-                      <p className='text-sm font-medium'>{shipmentLabel(deliveryMethod)}</p>
-                      <div className='flex gap-3 mt-3'>
-                        <Image src={item.image} alt={item.name} width={50} height={50} className='object-cover w-12 h-12 rounded-lg' />
-                        <div className='flex flex-col justify-between'>
-                          <p className='text-sm line-clamp-2'>{item.name}</p>
-                          <div className='flex items-center gap-2'>
-                            <span className='text-sm font-semibold'>₦{item.price.toLocaleString()}</span>
-                            <span className='text-xs text-[#A0A0A0]'>x{item.quantity}</span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
+              <div className='mt-7'>
+                  <h3 className='mb-5 text-lg font-semibold uppercase'>Click here to select shipping rate</h3>
+                  <div className='rounded-lg border border-[#D9DDE1] bg-[#F8F9FA] px-5 py-7 text-center'>
+                  <p className='mb-3 text-sm text-[#818896]'>Click the button below to choose a shipping method</p>
+                  <button
+                    type='button'
+                    onClick={() => {
+                      setIsEditingDelivery(true);
+                      setShowShippingMethodModal(true);
+                    }}
+                    className='border border-[var(--store-primary)] bg-white px-6 py-3 text-sm font-medium uppercase text-[var(--store-primary)] hover:bg-[var(--store-accent)]'
+                  >
+                    <span className='block text-sm font-medium text-primary'>
+                      Select a shipping price
+                    </span>
+                  </button>
+                  {selectedQuote && <p className='mt-4 text-sm text-[#71717A]'>{selectedQuote.name} · {appliedCoupon ? 'Free' : formatStoreCurrency(selectedQuote.fee)}</p>}
                   </div>
-                ))}
-              </div>
+                </div>
             </CardContent>
           </Card>
 
@@ -1659,6 +1883,112 @@ export default function CheckoutPage() {
           </Link>
         </div>
       </div>
+
+      {/* Customer details modal */}
+      <Dialog open={showShippingMethodModal} onOpenChange={setShowShippingMethodModal}>
+        <DialogContent className='max-h-[85vh] overflow-y-auto rounded-none p-7 sm:max-w-lg'>
+          <DialogHeader className='border-b pb-5'><DialogTitle className='text-2xl'>Select shipping</DialogTitle></DialogHeader>
+          <DeliveryMethodSection />
+          {deliveryMethod === 'vendor' && vendorDeliveryRates.length > 0 && !appliedCoupon && (
+            <Button variant='outline' onClick={() => { setVendorDeliverySearch(''); setShowShippingMethodModal(false); setShowVendorDeliveryModal(true); }}>Select delivery location and price</Button>
+          )}
+          <Button className='h-12 rounded-none' disabled={isFetchingQuote || !deliveryMethod} onClick={async () => { await handleSaveDelivery(); }}>
+            {isFetchingQuote ? 'Getting shipping price...' : 'Save shipping'}
+          </Button>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={isEditingAddress} onOpenChange={setIsEditingAddress}>
+        <DialogOverlay className="backdrop-blur-xs" />
+        <DialogContent className="max-h-[90vh] overflow-y-auto rounded-none border-0 p-6 sm:max-w-xl sm:rounded-none sm:p-8 [&_input]:h-12 [&_input]:rounded-none [&_input]:text-base [&_[data-slot=select-trigger]]:h-12 [&_[data-slot=select-trigger]]:rounded-none">
+          <DialogHeader className="border-b border-[#ECECEC] pb-4">
+            <DialogTitle className="text-2xl font-semibold">Change details</DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-4 pt-2">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <Label className='mb-1 block text-xs'>First name *</Label>
+                <Input value={customerFirstName} onChange={(event) => setCustomerFirstName(event.target.value)} placeholder="First name" />
+              </div>
+              <div>
+                <Label className='mb-1 block text-xs'>Last name *</Label>
+                <Input value={customerLastName} onChange={(event) => setCustomerLastName(event.target.value)} placeholder="Last name" />
+              </div>
+            </div>
+
+            <div>
+              <Label className='mb-1 block text-xs'>Phone number *</Label>
+              <div className="flex">
+                <Select value={phoneDialCode} onValueChange={setPhoneDialCode}>
+                  <SelectTrigger className="w-[120px] rounded-r-none border-r-0 focus:ring-0 flex-shrink-0">
+                    <SelectValue>
+                      <span className="flex items-center gap-1.5">
+                        <span>{PHONE_CODES.find(c => c.dial === phoneDialCode)?.flag ?? '🏳'}</span>
+                        <span className="text-xs font-mono">{phoneDialCode}</span>
+                      </span>
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent className="max-h-[260px]">
+                    {PHONE_CODES.map((country, index) => (
+                      <SelectItem key={`${country.code}-${index}`} value={country.dial}>
+                        <span className="flex items-center gap-2">
+                          <span>{country.flag}</span>
+                          <span className="w-10 flex-shrink-0 font-mono text-xs text-muted-foreground">{country.dial}</span>
+                          <span className="text-sm">{country.name}</span>
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Input type="tel" value={customerDetails.phone} onChange={event => handleInputChange('phone', event.target.value)} placeholder="8012345678" className="flex-1 rounded-l-none" />
+              </div>
+            </div>
+
+            <div>
+              <Label className='mb-1 block text-xs'>Email *</Label>
+              <Input type='email' value={customerDetails.email} onChange={event => handleInputChange('email', event.target.value)} placeholder="your@email.com" />
+            </div>
+
+            <div>
+              <Label className='mb-1 block text-xs'>Address *</Label>
+              <Input value={customerDetails.address} onChange={event => handleInputChange('address', event.target.value)} placeholder="Shipping address" />
+            </div>
+
+            <div className='grid gap-4 sm:grid-cols-2'>
+              <div>
+                <Label className='mb-1 block text-xs'>Country *</Label>
+                <Select value={customerDetails.country} onValueChange={(value) => handleInputChange('country', value)}>
+                  <SelectTrigger className='w-full'><SelectValue placeholder="Select country" /></SelectTrigger>
+                  <SelectContent className="max-h-[300px]">
+                    {Object.entries(countryToCode).map(([name, code]) => (
+                      <SelectItem key={code} value={code}>{name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <StateRegionSelect countryCode={customerDetails.country} value={customerDetails.state} onChange={(value) => handleInputChange('state', value)} disabled={false} />
+              </div>
+            </div>
+
+            <div className='grid gap-4 sm:grid-cols-2'>
+              <div>
+                <Label className='mb-1 block text-xs'>City *</Label>
+                <Input value={customerDetails.city} onChange={event => handleInputChange('city', event.target.value)} placeholder="City" />
+              </div>
+              <div>
+                <Label className='mb-1 block text-xs'>Post code *</Label>
+                <Input value={customerDetails.post_code} onChange={event => handleInputChange('post_code', event.target.value)} placeholder="Post code" />
+              </div>
+            </div>
+
+            <Button type="button" className="h-12 w-full rounded-none bg-black text-white hover:bg-[#222]" onClick={handleSaveAddress}>
+              <SaveIcon className="mr-2" />
+              Save address
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Sendbox Courier Selection Modal */}
       <Dialog open={showSendboxModal} onOpenChange={() => { }}>
@@ -1675,7 +2005,7 @@ export default function CheckoutPage() {
                 <button
                   key={quote.rate_card_id}
                   onClick={() => handleSelectSendboxQuote(quote)}
-                  className="w-full flex items-center justify-between p-4 border rounded-lg hover:border-[#4FCA6A] hover:bg-[#4FCA6A]/5 transition-all text-left"
+                  className="w-full flex items-center justify-between p-4 border rounded-lg hover:border-[var(--store-secondary)] hover:bg-[var(--store-secondary)]/5 transition-all text-left"
                 >
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 bg-primary/10 rounded-full flex items-center justify-center">
@@ -1691,7 +2021,7 @@ export default function CheckoutPage() {
                     </div>
                   </div>
                   <div className="text-right">
-                    <p className="text-sm font-bold text-primary">₦{quote.fee.toLocaleString()}</p>
+                    <p className="text-sm font-bold text-primary">{formatStoreCurrency(quote.fee)}</p>
                   </div>
                 </button>
               ))}
@@ -1701,6 +2031,69 @@ export default function CheckoutPage() {
             <Button variant="outline" onClick={() => { setShowSendboxModal(false); setIsEditingDelivery(true); }}>
               Cancel
             </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showVendorDeliveryModal} onOpenChange={setShowVendorDeliveryModal}>
+        <DialogOverlay className="backdrop-blur-xs" />
+        <DialogContent className="max-h-[80vh] overflow-hidden rounded-none border-0 p-6 sm:max-w-xl sm:rounded-none sm:p-8">
+          <DialogHeader>
+            <DialogTitle className="text-2xl font-semibold">Select shipping</DialogTitle>
+          </DialogHeader>
+
+          <Input
+            value={vendorDeliverySearch}
+            onChange={(event) => setVendorDeliverySearch(event.target.value)}
+            placeholder="Search delivery locations..."
+            className="mt-3 h-12 rounded-lg bg-white px-5"
+          />
+
+          <div className="max-h-[48vh] divide-y overflow-y-auto">
+            {vendorDeliveryRates
+              .filter((rate) => rate.location.toLowerCase().includes(vendorDeliverySearch.trim().toLowerCase()))
+              .map((rate) => (
+                <button
+                  key={rate.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedVendorDeliveryRate(rate);
+                    setSelectedQuote({
+                      fee: rate.rate,
+                      rate_card_id: null,
+                      name: `Vendor Delivery - ${rate.location}`,
+                    });
+                    setShowVendorDeliveryModal(false);
+                    setIsEditingDelivery(false);
+                  }}
+                  className="flex w-full items-start justify-between gap-4 px-2 py-5 text-left transition-colors hover:bg-primary/5"
+                >
+                  <span className="flex min-w-0 items-start gap-3">
+                    <span className={`mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 ${selectedVendorDeliveryRate?.id === rate.id ? 'border-primary' : 'border-muted-foreground/40'}`}>
+                      {selectedVendorDeliveryRate?.id === rate.id && <span className="h-2 w-2 rounded-full bg-primary" />}
+                    </span>
+                    <span>
+                      <span className="block text-sm font-medium">{rate.location}</span>
+                      <span className="mt-1 block text-xs text-muted-foreground">
+                        {rate.description || 'Vendor delivery'}
+                      </span>
+                      {(rate.delivery_time || rate.estimated_delivery) && (
+                        <span className="mt-1 block text-xs text-muted-foreground">
+                          {rate.delivery_time || rate.estimated_delivery}
+                        </span>
+                      )}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-sm font-semibold text-primary">
+                    {formatStoreCurrency(rate.rate)}
+                  </span>
+                </button>
+              ))}
+            {vendorDeliveryRates.filter((rate) => rate.location.toLowerCase().includes(vendorDeliverySearch.trim().toLowerCase())).length === 0 && (
+              <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+                No delivery locations match your search.
+              </p>
+            )}
           </div>
         </DialogContent>
       </Dialog>

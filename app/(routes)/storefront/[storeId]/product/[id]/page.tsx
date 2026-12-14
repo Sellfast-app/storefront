@@ -1,11 +1,14 @@
 "use client";
+import { currentBranchSelection, retailBranchProducts, selectedBranch } from '@/lib/branch-preview';
+import { isMockRetailStorefront } from '@/lib/storefront-mock';
+import { formatStoreCurrency } from '@/lib/currency';
+import { getContrastingTextColor } from '@/lib/storefront-theme';
 
 import React, { useState, useEffect } from 'react'
 import { useParams } from 'next/navigation'
 import Banner from '@/public/Banner.png'
 import Image from 'next/image'
 import Link from 'next/link'
-import Logo from '@/components/svgIcons/Logo'
 import { Input } from '@/components/ui/input'
 import SearchIcon from '@/components/svgIcons/SearchIcon'
 import FilterIcon from '@/components/svgIcons/FilterIcon'
@@ -14,9 +17,10 @@ import { Button } from '@/components/ui/button'
 import { PlusIcon } from 'lucide-react';
 import MinusIcon from '@/components/svgIcons/MinusIcon';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
-import { ratingBreakdown } from '@/lib/mockdata'
+import { ratingBreakdown, customerReviews } from '@/lib/mockdata'
 import { useCart } from '@/context/CartContext'
 import CartButton from '@/components/CartButton'
+import VendorBrand from '@/components/VendorBrand'
 import CartView from '@/components/CartView'
 
 // Import Swiper React components
@@ -30,22 +34,31 @@ import 'swiper/css/pagination';
 import 'swiper/css/thumbs';
 
 interface ProductVariant {
+  name?: string;
+  sku?: string;
   size: string;
   quantity: number;
   color: string;
-  price?: string;
+  price?: number;
+  original_price?: number;
+  discount_amount?: number;
+  branch_available?: boolean;
+  branch_stock?: number | null;
+  branch_price_varies?: boolean;
 }
 
 interface Product {
   id: string;
   store_id: string;
-  variants: string;
+  variants: string | ProductVariant[];
   created_at: string;
   updated_at: string;
   product_sku: string;
   product_name: string;
   product_type: string;
   product_price: number;
+  original_product_price?: number;
+  discount_amount?: number;
   product_images: string[];
   product_status: string;
   est_prod_days_to: number;
@@ -61,12 +74,12 @@ const StarRatingGreen = ({ rating }: { rating: number }) => {
     <div className='flex gap-1'>
       {[1, 2, 3, 4, 5].map((star) => (
         <svg key={star} width="16" height="16" viewBox="0 0 24 24"
-          fill={star <= fullStars ? '#4FCA6A' : star === fullStars + 1 && hasHalfStar ? 'url(#half-green)' : '#D1FFDB'}
+          fill={star <= fullStars ? 'var(--store-secondary)' : star === fullStars + 1 && hasHalfStar ? 'url(#half-green)' : 'var(--store-accent)'}
           xmlns="http://www.w3.org/2000/svg">
           <defs>
             <linearGradient id="half-green">
-              <stop offset="50%" stopColor="#4FCA6A" />
-              <stop offset="50%" stopColor="#D1FFDB" />
+              <stop offset="50%" stopColor="var(--store-secondary)" />
+              <stop offset="50%" stopColor="var(--store-accent)" />
             </linearGradient>
           </defs>
           <path d="M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26L12 2Z" />
@@ -102,8 +115,9 @@ function Page() {
   const params = useParams()
   const storeId = params.storeId as string
   const productId = params.id as string
+  const vendorBrand = <VendorBrand storeId={storeId} />
 
-  const { addToCart, cart } = useCart()
+  const { addToCart, cart, updateQuantity } = useCart()
 
   const [searchQuery, setSearchQuery] = useState('')
   const [showCart, setShowCart] = useState(false)
@@ -117,57 +131,64 @@ function Page() {
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [isMounted, setIsMounted] = useState(false);
 
+  useEffect(() => {
+    if (!storeId) return;
+    try {
+      const rawColors = sessionStorage.getItem(`storefront_theme_${storeId}`);
+      if (!rawColors) return;
+      const colors = JSON.parse(rawColors) as { primary?: string; secondary?: string; accent?: string; text?: string };
+      document.documentElement.style.setProperty('--store-primary', colors.primary || '#005B14');
+      document.documentElement.style.setProperty('--store-secondary', colors.secondary || '#4FCA6A');
+      document.documentElement.style.setProperty('--store-accent', colors.accent || '#E8F5E9');
+      document.documentElement.style.setProperty('--store-text', colors.text || '#111827');
+      document.documentElement.style.setProperty('--store-button-text', getContrastingTextColor(colors.primary || '#005B14'));
+    } catch {
+      // Keep the storefront default palette if the cached appearance is invalid.
+    }
+  }, [storeId]);
+
   // Variant state
   const [parsedVariants, setParsedVariants] = useState<ProductVariant[]>([]);
   const [selectedSize, setSelectedSize] = useState<string | null>(null);
   const [selectedVariant, setSelectedVariant] = useState<ProductVariant | null>(null);
 
-  // Fetch single product
+  // v2 product details are passed from the retail listing. The detail route stays
+  // frontend-only and does not request a second product record from the API.
   useEffect(() => {
-    const fetchProduct = async () => {
-      if (!storeId || !productId) return
-      setIsLoading(true)
-      setError(null)
-      try {
-        const response = await fetch(`/api/stores/${storeId}/products/${productId}`)
-        if (!response.ok) throw new Error('Failed to fetch product')
-        const result = await response.json()
-        if (result.status === 'success' && result.data) {
-          setProduct(result.data)
-        } else {
-          throw new Error('Product not found')
-        }
-      } catch (err) {
-        console.error('Error fetching product:', err)
-        setError(err instanceof Error ? err.message : 'Product not found')
-      } finally {
-        setIsLoading(false)
+    if (!storeId || !productId) return
+    setIsLoading(true)
+    setError(null)
+    try {
+      if (isMockRetailStorefront(storeId)) {
+        const branchProduct = retailBranchProducts(selectedBranch(storeId)).find(item => item.id === productId);
+        if (!branchProduct) throw new Error('This product is unavailable at the selected branch.');
+        setProduct({ ...branchProduct, store_id: storeId } as Product);
+        return;
       }
+      const storedProduct = sessionStorage.getItem(`storefront_product_${storeId}_${productId}`)
+      if (!storedProduct) throw new Error('Open this product from the storefront to view its details.')
+      const parsedProduct = JSON.parse(storedProduct) as Product
+      if (parsedProduct.id !== productId) throw new Error('Product not found')
+      setProduct(parsedProduct)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Product not found')
+    } finally {
+      setIsLoading(false)
     }
-    fetchProduct()
   }, [storeId, productId])
 
-  // Fetch related products
+  // Related products are supplied by the v2 storefront listing session.
   useEffect(() => {
-    const fetchRelatedProducts = async () => {
-      if (!storeId) return
-      setIsLoadingRelated(true)
-      try {
-        const queryParams = new URLSearchParams({ page: '1', pageSize: '6', status: 'ready' })
-        const response = await fetch(`/api/stores/${storeId}/products?${queryParams.toString()}`)
-        if (!response.ok) throw new Error('Failed to fetch related products')
-        const result = await response.json()
-        if (result.status === 'success' && result.data) {
-          const filtered = result.data.items.filter((p: Product) => p.id !== productId)
-          setRelatedProducts(filtered.slice(0, 6))
-        }
-      } catch (err) {
-        console.error('Error fetching related products:', err)
-      } finally {
-        setIsLoadingRelated(false)
-      }
+    if (!storeId) return
+    try {
+      const storedProducts = sessionStorage.getItem(`storefront_products_${storeId}`)
+      const products = isMockRetailStorefront(storeId) ? retailBranchProducts(selectedBranch(storeId)) as Product[] : storedProducts ? JSON.parse(storedProducts) as Product[] : []
+      setRelatedProducts(products.filter((item) => item.id !== productId).slice(0, 6))
+    } catch {
+      setRelatedProducts([])
+    } finally {
+      setIsLoadingRelated(false)
     }
-    fetchRelatedProducts()
   }, [storeId, productId])
 
   useEffect(() => {
@@ -193,12 +214,11 @@ function Page() {
 
         if (Array.isArray(variants) && variants.length > 0) {
           setParsedVariants(variants);
-          // Auto-select first unique size
-          const firstSize = variants[0].size;
+          const available = (variant: ProductVariant) => variant.branch_available !== false && Number(variant.branch_stock ?? variant.quantity ?? 0) > 0;
+          const firstVariant = variants.find(available) || variants[0];
+          const firstSize = firstVariant.size;
           setSelectedSize(firstSize);
-          // Auto-select first color for that size
-          const firstVariant = variants.find((v: ProductVariant) => v.size === firstSize);
-          setSelectedVariant(firstVariant || null);
+          setSelectedVariant(variants.find((v: ProductVariant) => v.size === firstSize && available(v)) || firstVariant);
         } else {
           setParsedVariants([]);
           setSelectedSize(null);
@@ -216,32 +236,35 @@ function Page() {
   // ─── Variant Derived State ───────────────────────────────────────────────────
 
   const hasVariants = parsedVariants.length > 0;
+  const variantStock = (variant: ProductVariant) => Number(variant.branch_stock ?? variant.quantity ?? 0);
+  const variantAvailable = (variant: ProductVariant) => variant.branch_available !== false && variantStock(variant) > 0;
 
   // Get unique sizes (preserving order)
+  const getVariantOptionLabel = (variant: ProductVariant) => variant.size || variant.name || "";
   const uniqueSizes = Array.from(
-    new Map(parsedVariants.map(v => [v.size, v])).keys()
+    new Set(parsedVariants.map(getVariantOptionLabel))
   );
 
   // Get all color variants for the selected size
   const colorsForSelectedSize: ProductVariant[] = selectedSize
-    ? parsedVariants.filter(v => v.size === selectedSize)
+    ? parsedVariants.filter(v => getVariantOptionLabel(v) === selectedSize)
     : [];
 
   // Check if a size has any available stock
   const isSizeAvailable = (size: string) =>
-    parsedVariants.filter(v => v.size === size).some(v => v.quantity > 0);
+    parsedVariants.filter(v => getVariantOptionLabel(v) === size).some(variantAvailable);
 
   // Handle size selection — resets color to first available for that size
   const handleSizeSelect = (size: string) => {
     setSelectedSize(size);
-    const firstAvailable = parsedVariants.find(v => v.size === size && v.quantity > 0)
-      || parsedVariants.find(v => v.size === size);
+    const firstAvailable = parsedVariants.find(v => getVariantOptionLabel(v) === size && variantAvailable(v))
+      || parsedVariants.find(v => getVariantOptionLabel(v) === size);
     setSelectedVariant(firstAvailable || null);
   };
 
   // Handle color selection
   const handleColorSelect = (variant: ProductVariant) => {
-    if (variant.quantity === 0) return;
+    if (!variantAvailable(variant)) return;
     setSelectedVariant(variant);
   };
 
@@ -254,134 +277,87 @@ function Page() {
   const isSearchingOnMobile = searchQuery.trim() !== ''
   const totalReviews = ratingBreakdown.reduce((sum, item) => sum + item.count, 0)
 
-  const getVariantCartId = (productId: string, variant: ProductVariant | null) => {
-    if (!variant) return productId;
-    return `${productId}-${variant.size}-${variant.color}`;
+  const getVariantUnitPrice = (variant: ProductVariant) => {
+    const variantPrice = variant.price;
+    return variantPrice !== undefined && variantPrice !== null && Number.isFinite(Number(variantPrice))
+      ? Number(variantPrice)
+      : Number(product?.product_price || 0);
   };
+
+  const getVariantCartId = (productId: string, variant: ProductVariant) =>
+    `${productId}::variant::${encodeURIComponent((variant.sku || [variant.size || variant.name || "", variant.color || ""].join("|")).trim().toLowerCase())}`;
+
+  const selectedCartId = product && selectedVariant
+    ? getVariantCartId(product.id, selectedVariant)
+    : product?.id;
 
   const getCurrentQuantity = () => {
-    if (!product) return 0;
-    const cartId = getVariantCartId(product.id, hasVariants ? selectedVariant : null);
-    const cartItem = cart.find(item => item.id === cartId);
-    return cartItem ? cartItem.quantity : 0;
-  };
+    if (!selectedCartId) return 0
+    const cartItem = cart.find(item => item.id === selectedCartId)
+    return cartItem ? cartItem.quantity : 0
+  }
 
   const currentQuantity = getCurrentQuantity()
-  const activePrice = product
-    ? (hasVariants && selectedVariant?.price
-      ? parseInt(selectedVariant.price)
-      : product.product_price)
-    : 0;
-
-  const totalPrice = activePrice * currentQuantity;
+  const selectedUnitPrice = selectedVariant ? getVariantUnitPrice(selectedVariant) : Number(product?.product_price || 0);
+  const selectedOriginalPrice = selectedVariant?.original_price ?? product?.original_product_price ?? selectedUnitPrice;
+  const selectedDiscount = selectedVariant?.discount_amount ?? product?.discount_amount ?? 0;
+  const totalPrice = selectedUnitPrice * currentQuantity;
 
   const incrementQuantity = () => {
     if (product) {
-      const priceToUse = hasVariants && selectedVariant?.price
-        ? parseInt(selectedVariant.price)
-        : product.product_price;
-      const cartId = getVariantCartId(product.id, hasVariants ? selectedVariant : null);
-  
-      addToCart({
-        id: cartId,
-        originalProductId: product.id, // ← add this
-        product_id: product.id,         // ← add this
-        name: product.product_name,
-        price: priceToUse,
-        image: product.product_images[0] || Banner,
-        description: product.product_description,
-        ...(hasVariants && selectedVariant && {
-          variant: { size: selectedVariant.size, color: selectedVariant.color, price: parseInt(selectedVariant.price || '0') }
-        })
-      }, 1);
+      if (currentQuantity > 0 && selectedCartId) {
+        updateQuantity(selectedCartId, currentQuantity + 1)
+      } else {
+        handleAddToCart()
+      }
     }
-  };
+  }
 
   const decrementQuantity = () => {
-    if (product && currentQuantity > 0) {
-      const priceToUse = hasVariants && selectedVariant?.price
-        ? parseInt(selectedVariant.price)
-        : product.product_price;
-      const cartId = getVariantCartId(product.id, hasVariants ? selectedVariant : null);
-  
-      addToCart({
-        id: cartId,
-        originalProductId: product.id, // ← add this
-        product_id: product.id,         // ← add this
-        name: product.product_name,
-        price: priceToUse,
-        image: product.product_images[0] || Banner,
-        description: product.product_description,
-        ...(hasVariants && selectedVariant && {
-          variant: { size: selectedVariant.size, color: selectedVariant.color, price: parseInt(selectedVariant.price || '0') }
-        })
-      }, -1);
+    if (product && selectedCartId && currentQuantity > 0) {
+      updateQuantity(selectedCartId, currentQuantity - 1)
     }
-  };
+  }
 
-  const isAddToCartDisabled = hasVariants
-    ? (!selectedVariant || selectedVariant.quantity === 0)
-    : currentQuantity > 0;
+  const isAddToCartDisabled =
+    currentQuantity > 0 ||
+    (hasVariants && (!selectedVariant || !variantAvailable(selectedVariant)));
 
-    const handleAddToCart = (e?: React.MouseEvent, prod?: Product) => {
-      if (e) { e.preventDefault(); e.stopPropagation(); }
-      const productToAdd = prod || product;
-      if (!productToAdd) return;
-      if (hasVariants && !selectedVariant) return;
-      if (hasVariants && selectedVariant && selectedVariant.quantity === 0) return;
-    
-      const priceToUse = hasVariants && selectedVariant?.price
-        ? parseInt(selectedVariant.price)
-        : productToAdd.product_price;
-    
-      const cartId = getVariantCartId(productToAdd.id, hasVariants ? selectedVariant : null);
-    
-      addToCart({
-        id: cartId,
-        originalProductId: productToAdd.id, // real UUID for API
-        product_id: productToAdd.id,         // real UUID for API
-        name: productToAdd.product_name,
-        price: priceToUse,
-        image: productToAdd.product_images[0] || Banner,
-        description: productToAdd.product_description,
-        ...(hasVariants && selectedVariant && {
-          variant: {
-            size: selectedVariant.size,
-            color: selectedVariant.color,
-            price: parseInt(selectedVariant.price || '0'),
-          }
-        })
-      }, 1);
-    };
+  const handleAddToCart = (e?: React.MouseEvent, prod?: Product) => {
+    if (e) { e.preventDefault(); e.stopPropagation() }
+    const productToAdd = prod || product
+    if (!productToAdd) return;
+    if (hasVariants && !selectedVariant) return;
+    if (hasVariants && selectedVariant && !variantAvailable(selectedVariant)) return;
+    const cartId = hasVariants && selectedVariant
+      ? getVariantCartId(productToAdd.id, selectedVariant)
+      : productToAdd.id;
+
+    addToCart({
+      id: cartId,
+      originalProductId: productToAdd.id,
+      product_id: productToAdd.id,
+      name: productToAdd.product_name,
+      price: hasVariants && selectedVariant ? getVariantUnitPrice(selectedVariant) : Number(productToAdd.product_price || 0),
+      image: productToAdd.product_images[0] || Banner,
+      description: productToAdd.product_description,
+      ...(hasVariants && selectedVariant && {
+        variant: { name: selectedVariant.name, size: selectedVariant.size || selectedVariant.name || "", color: selectedVariant.color || "", price: getVariantUnitPrice(selectedVariant) }
+      })
+    }, 1)
+  }
 
   const handleRelatedProductAddToCart = (e: React.MouseEvent, prod: Product) => {
-    e.preventDefault();
-    e.stopPropagation();
-
-    // Check if product has variants
-    let prodHasVariants = false;
-    try {
-      const variants = typeof prod.variants === 'string'
-        ? JSON.parse(prod.variants)
-        : prod.variants;
-      prodHasVariants = Array.isArray(variants) && variants.length > 0;
-    } catch {
-      prodHasVariants = false;
-    }
-
-    if (prodHasVariants) {
-      window.location.href = `/storefront/${storeId}/product/${prod.id}`;
-      return;
-    }
-
+    e.preventDefault()
+    e.stopPropagation()
     addToCart({
       id: prod.id,
       name: prod.product_name,
       price: prod.product_price,
       image: prod.product_images[0] || Banner,
       description: prod.product_description,
-    }, 1);
-  };
+    }, 1)
+  }
 
   const toggleCart = () => {
     setShowCart(!showCart);
@@ -396,7 +372,7 @@ function Page() {
     return (
       <div className='flex items-center justify-center h-screen bg-[#FCFCFC]'>
         <div className='text-center'>
-          <div className='animate-spin rounded-full h-12 w-12 border-b-2 border-[#4FCA6A] mx-auto mb-4'></div>
+          <div className='animate-spin rounded-full h-12 w-12 border-b-2 border-[var(--store-secondary)] mx-auto mb-4'></div>
           <p className='text-gray-600'>Loading product...</p>
         </div>
       </div>
@@ -416,11 +392,11 @@ function Page() {
   }
 
   return (
-    <div className='flex flex-col bg-[#FCFCFC]'>
+    <div data-storefront-theme className='flex flex-col bg-[#FCFCFC] text-[var(--store-text)]'>
       {/* Mobile Header */}
       <div className={`md:hidden p-4 sticky top-0 bg-white dark:bg-background z-10`}>
         <div className='flex items-center justify-between'>
-          <Link href={`/storefront/${storeId}`}><Logo /></Link>
+          {vendorBrand}
           <div className='flex gap-2'>
             <div className="relative flex items-center">
               <Input
@@ -437,7 +413,7 @@ function Page() {
         </div>
       </div>
 
-      <div className='p-6 flex flex-col md:flex-row justify-between gap-4 md:h-screen md:overflow-hidden'>
+      <div className='flex flex-col justify-between gap-4 p-4 sm:p-6 md:h-screen md:flex-row md:overflow-hidden'>
         {/* Left Column */}
         <div className={`w-full md:w-[45%] md:overflow-y-auto md:h-full md:block ${isSearchingOnMobile ? 'hidden' : 'block'}`}>
           {showCart ? (
@@ -471,7 +447,7 @@ function Page() {
                       spaceBetween={8} slidesPerView={4} freeMode={true} className="w-full thumbs-swiper">
                       {product.product_images.map((image, index) => (
                         <SwiperSlide key={index}>
-                          <div className={`relative w-full h-20 cursor-pointer border-2 rounded-lg transition-all ${activeImageIndex === index ? 'border-[#4FCA6A]' : 'border-transparent'}`}>
+                          <div className={`relative w-full h-20 cursor-pointer border-2 rounded-lg transition-all ${activeImageIndex === index ? 'border-[var(--store-secondary)]' : 'border-transparent'}`}>
                             <Image src={image || Banner} alt={`${product.product_name} - Thumbnail ${index + 1}`}
                               fill className="object-cover rounded-lg" />
                           </div>
@@ -488,26 +464,16 @@ function Page() {
 
                 <div className='flex items-center justify-between mt-2'>
                   <div>
-                    <h3 className='font-semibold text-xl'>
-                      ₦{(
-                        hasVariants && selectedVariant?.price
-                          ? parseInt(selectedVariant.price)
-                          : product.product_price
-                      ).toLocaleString()}
-                    </h3>
-                    {hasVariants && selectedVariant?.price &&
-                      parseInt(selectedVariant.price) !== product.product_price && (
-                        <p className='text-xs text-muted-foreground line-through'>
-                          ₦{product.product_price.toLocaleString()}
-                        </p>
-                      )}
+                    <h3 className='font-semibold text-xl'>{selectedVariant?.branch_price_varies && <span className='mr-1 text-sm font-normal text-gray-500'>From</span>}{formatStoreCurrency(selectedUnitPrice)}</h3>
+                    {currentBranchSelection(storeId) === 'all' && <p className='mt-1 text-xs text-gray-500'>Starting price across locations. Select a branch above for its exact price and availability.</p>}
+                    {selectedDiscount > 0 && <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground"><span className="line-through">{formatStoreCurrency(selectedOriginalPrice)}</span><span>-{formatStoreCurrency(selectedDiscount)}</span></p>}
                   </div>
                   <div className='flex items-center h-full justify-between text-xs border rounded-xl p-1 bg-[#E0E0E0]'>
-                    <button onClick={incrementQuantity} className='p-1 hover:bg-gray-200 rounded'>
+                    <button type='button' aria-label='Increase quantity' onClick={incrementQuantity} className='p-1 hover:bg-gray-200 rounded'>
                       <PlusIcon className='w-4 h-4' />
                     </button>
                     <span className='px-4 bg-card h-full flex items-center'>{currentQuantity}</span>
-                    <button onClick={decrementQuantity} className='p-1 hover:bg-gray-200 rounded' disabled={currentQuantity === 0}>
+                    <button type='button' aria-label='Decrease quantity' onClick={decrementQuantity} className='p-1 hover:bg-gray-200 rounded' disabled={currentQuantity === 0}>
                       <MinusIcon className='w-4 h-4' />
                     </button>
                   </div>
@@ -520,29 +486,35 @@ function Page() {
                     {/* Step 1 — Size */}
                     <div>
                       <p className='text-xs text-gray-500 mb-2'>
-                        Size
-                        {selectedSize && <span className='ml-2 font-semibold text-foreground'>{selectedSize}</span>}
+                        <span className='font-semibold text-foreground'>{selectedVariant?.name || selectedSize}</span>
                       </p>
                       <div className='flex flex-wrap gap-2'>
                         {uniqueSizes.map((size) => {
                           const available = isSizeAvailable(size);
                           const isSelected = selectedSize === size;
+                          const sizePrices = [...new Set(parsedVariants.filter(variant => getVariantOptionLabel(variant) === size).map(getVariantUnitPrice))].sort((a, b) => a - b);
                           return (
                             <button
                               key={size}
+                              type="button"
                               onClick={() => available && handleSizeSelect(size)}
                               disabled={!available}
                               className={`
                                 px-4 py-2 rounded-lg border-2 text-sm font-medium transition-all
                                 ${isSelected
-                                  ? 'border-[#4FCA6A] bg-[#4FCA6A]/10 text-[#4FCA6A]'
+                                  ? 'border-[var(--store-secondary)] bg-[var(--store-secondary)]/10 text-[var(--store-secondary)]'
                                   : available
                                     ? 'border-gray-200 dark:border-gray-700 hover:border-gray-300'
                                     : 'border-gray-100 dark:border-gray-800 text-gray-300 dark:text-gray-600 cursor-not-allowed line-through'
                                 }
                               `}
                             >
-                              {size}
+                              <span className="block">{size}</span>
+                              <span className="mt-1 block text-[11px] font-normal normal-case">
+                                {sizePrices.length > 1
+                                  ? `${formatStoreCurrency(sizePrices[0])} - ${formatStoreCurrency(sizePrices[sizePrices.length - 1])}`
+                                  : formatStoreCurrency(sizePrices[0] ?? Number(product.product_price || 0))}
+                              </span>
                             </button>
                           );
                         })}
@@ -563,23 +535,26 @@ function Page() {
                         <div className='flex flex-wrap gap-3'>
                           {colorsForSelectedSize.map((variant, index) => {
                             const isSelected = selectedVariant === variant;
-                            const outOfStock = variant.quantity === 0;
+                            const outOfStock = !variantAvailable(variant);
                             return (
+                              <div key={`${variant.sku || variant.name || variant.size}-${index}`} className="flex min-w-12 flex-col items-center gap-2">
                               <button
-                                key={index}
+                                type="button"
                                 onClick={() => handleColorSelect(variant)}
                                 disabled={outOfStock}
-                                title={outOfStock ? `${variant.color} (Out of stock)` : variant.color}
+                                title={`${variant.color || variant.name || variant.size || "Select option"} · ${formatStoreCurrency(getVariantUnitPrice(variant))}${outOfStock ? " · Out of stock" : ""}`}
                                 className={`
-                                  relative w-9 h-9 rounded-full transition-all
+                                  relative min-h-9 min-w-9 rounded-md transition-all
                                   ${isSelected
-                                    ? 'ring-2 ring-[#4FCA6A] ring-offset-2'
-                                    : 'ring-1 ring-gray-200 dark:ring-gray-700 hover:ring-gray-400'
+                                    ? 'border-2 border-[var(--store-secondary)] bg-[var(--store-secondary)]/10'
+                                    : 'border border-gray-200 dark:border-gray-700 hover:border-gray-400'
                                   }
                                   ${outOfStock ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}
+                                  ${variant.color ? 'h-9 w-9 rounded-full' : 'px-3 py-2 text-xs'}
                                 `}
-                                style={{ backgroundColor: variant.color }}
+                                style={variant.color ? { backgroundColor: variant.color } : undefined}
                               >
+                                {!variant.color && (variant.name || variant.sku || variant.size || "Select")}
                                 {/* Out of stock slash */}
                                 {outOfStock && (
                                   <span className='absolute inset-0 flex items-center justify-center'>
@@ -587,12 +562,14 @@ function Page() {
                                   </span>
                                 )}
                               </button>
+                              <span className="text-[11px] text-muted-foreground">{formatStoreCurrency(getVariantUnitPrice(variant))}</span>
+                              </div>
                             );
                           })}
                         </div>
 
                         {/* Out of stock warning for selected variant */}
-                        {selectedVariant && selectedVariant.quantity === 0 && (
+                        {selectedVariant && !variantAvailable(selectedVariant) && (
                           <div className='mt-3 p-3 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg'>
                             <p className='text-xs text-red-600 dark:text-red-400'>
                               ⚠️ This color is out of stock. Please choose another.
@@ -601,18 +578,19 @@ function Page() {
                         )}
 
                         {/* Stock count */}
-                        {selectedVariant && selectedVariant.quantity > 0 && (
+                        {selectedVariant && variantAvailable(selectedVariant) && (
                           <p className='text-xs text-gray-500 mt-2'>
-                            {selectedVariant.quantity} in stock
+                            {variantStock(selectedVariant)} in stock
                           </p>
                         )}
                       </div>
                     )}
                   </div>
                 )}
+                {/* ── END VARIANT SELECTOR ─────────────────────────────── */}
 
                 <div className='flex justify-between items-center mt-6'>
-                  <div className='text-xs text-[#4FCA6A]'>SKU: {product.product_sku}</div>
+                  <div className='text-xs text-[var(--store-secondary)]'>SKU: {product.product_sku}</div>
                   <div className='text-xs'>Est. {product.est_prod_days_from}-{product.est_prod_days_to} days</div>
                 </div>
 
@@ -622,29 +600,25 @@ function Page() {
                       <div className='flex justify-between'>
                         <div>
                           <span className='text-xs text-gray-500'>Total Price:</span>
-                          <h3 className='text-xl font-bold'>₦{totalPrice.toLocaleString()}</h3>
-                          {hasVariants && selectedVariant?.price && (
-                            <p className='text-xs text-muted-foreground'>
-                              ₦{parseInt(selectedVariant.price).toLocaleString()} × {currentQuantity}
-                            </p>
-                          )}
+                          <h3 className='text-xl font-bold'>{formatStoreCurrency(totalPrice)}</h3>
                         </div>
                         <Button onClick={() => handleAddToCart()} disabled={isAddToCartDisabled}>
                           <CartIcon />
-                          {hasVariants
-                            ? (currentQuantity > 0 ? 'Add Another' : 'Add Selection')
-                            : currentQuantity > 0
-                              ? 'In Cart'
+                          {currentQuantity > 0
+                            ? 'In Cart'
+                            : hasVariants && (!selectedVariant || selectedVariant.quantity === 0)
+                              ? 'Unavailable'
                               : 'Add to Cart'
                           }
                         </Button>
                       </div>
                       {currentQuantity > 0 && (
                         <div className='text-xs text-green-600 text-center'>
-                          ✓ {currentQuantity} of this selection in cart
+                          ✓ {currentQuantity} item{currentQuantity > 1 ? 's' : ''} in cart
                           {hasVariants && selectedVariant && (
                             <span className='capitalize'> • {selectedVariant.size} • {selectedVariant.color}</span>
                           )}
+                          {' '}• Use +/- to adjust quantity
                         </div>
                       )}
                     </CardContent>
@@ -673,7 +647,7 @@ function Page() {
         {/* Right Column — Related Products */}
         <div className='w-full md:w-[55%] md:overflow-y-auto md:h-full'>
           <div className='hidden md:flex items-center justify-between mb-6 sticky top-0 bg-[#FCFCFC] z-10 pb-4'>
-            <Link href={`/storefront/${storeId}`}><Logo /></Link>
+            {vendorBrand}
             <div className='flex gap-2'>
               <div className="relative flex items-center">
                 <Input
@@ -693,35 +667,28 @@ function Page() {
           {isLoadingRelated ? (
             <div className='flex items-center justify-center py-20'>
               <div className='text-center'>
-                <div className='animate-spin rounded-full h-8 w-8 border-b-2 border-[#4FCA6A] mx-auto mb-2'></div>
+                <div className='animate-spin rounded-full h-8 w-8 border-b-2 border-[var(--store-secondary)] mx-auto mb-2'></div>
                 <p className='text-sm text-gray-600'>Loading related products...</p>
               </div>
             </div>
           ) : (
-            <div className='grid grid-cols-2 md:grid-cols-2 lg:grid-cols-3 gap-4'>
+            <div className='grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-3 gap-4'>
               {filteredProducts.length > 0 ? (
                 filteredProducts.map((prod) => (
-                  <Link href={`/storefront/${storeId}/product/${prod.id}`} key={prod.id}>
-                    <div className='flex flex-col rounded-2xl border border-[#F5F5F5] dark:border-[#1F1F1F] hover:border-[#4FCA6A] transition-colors cursor-pointer'>
+                  <Link
+                    href={`/storefront/${storeId}/product/${prod.id}`}
+                    key={prod.id}
+                    className="block min-w-0"
+                    onClick={() => sessionStorage.setItem(`storefront_product_${storeId}_${prod.id}`, JSON.stringify(prod))}
+                  >
+                    <div className='flex h-full min-w-0 flex-col overflow-hidden rounded-2xl border border-[#F5F5F5] dark:border-[#1F1F1F] hover:border-[var(--store-secondary)] transition-colors cursor-pointer'>
                       <Image src={prod.product_images[0] || Banner} alt={prod.product_name}
-                        width={300} height={200} className='object-cover w-full h-45 rounded-t-2xl' />
-                      <p className='text-xs mt-2 px-2 line-clamp-2'>{prod.product_name}</p>
-                      <div className='flex items-center justify-between mt-2 px-2 pb-3'>
-                        <span className='text-sm font-semibold'>₦{prod.product_price.toLocaleString()}</span>
-                        <Button
-                          className='text-xs'
-                          onClick={(e) => handleRelatedProductAddToCart(e, prod)}
-                        >
-                          {(() => {
-                            try {
-                              const variants = typeof prod.variants === 'string'
-                                ? JSON.parse(prod.variants)
-                                : prod.variants;
-                              return Array.isArray(variants) && variants.length > 0 ? 'Select Options' : 'Add to Cart';
-                            } catch {
-                              return 'Add to Cart';
-                            }
-                          })()}
+                        width={300} height={200} className='aspect-[4/3] w-full object-cover' sizes="(max-width: 419px) 90vw, (max-width: 1023px) 45vw, 20vw" />
+                      <p className='mt-3 min-w-0 break-words px-3 text-sm leading-5 line-clamp-2'>{prod.product_name}</p>
+                      <div className='mt-auto grid min-w-0 gap-2 px-3 pb-3 pt-3'>
+                        <span className='min-w-0 break-words text-sm font-semibold'>{formatStoreCurrency(prod.product_price)}</span>
+                        <Button className='h-9 w-full text-xs' onClick={(e) => handleRelatedProductAddToCart(e, prod)}>
+                          Add to Cart
                         </Button>
                       </div>
                     </div>

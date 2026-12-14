@@ -15,10 +15,13 @@ import FilterIcon from "@/components/svgIcons/FilterIcon";
 import CartButton from "@/components/CartButton";
 import CartView from "@/components/CartView";
 import { useCart } from "@/context/CartContext";
-import { PlusIcon, Clock, Flame, Leaf, ChevronLeft, ChevronRight } from "lucide-react";
+import { PlusIcon, Clock, Flame, Leaf, ChevronLeft, ChevronRight, CreditCard, MessageCircle, Truck } from "lucide-react";
 import MinusIcon from "@/components/svgIcons/MinusIcon";
-import { AddOnGroup, AddOnOption, FoodItem, Portion } from "@/lib/mockdata";
+import { AddOnGroup, AddOnOption, BundleConfig, FoodItem, Portion } from "@/lib/mockdata";
 import { getFoodCardPrice } from "@/lib/foodPricing";
+import { Skeleton } from "@/components/ui/skeleton";
+import { formatStoreCurrency } from "@/lib/currency";
+import { currentBranchSelection } from "@/lib/branch-preview";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -123,6 +126,7 @@ function Page() {
   // ── Selection state ──────────────────────────────────────────────────────
   const [selectedPortion, setSelectedPortion] = useState<Portion | null>(null);
   const [selectedServingType, setSelectedServingType] = useState("");
+  const [selectedBundle, setSelectedBundle] = useState<BundleConfig | null>(null);
   const [selectedAddOns, setSelectedAddOns] = useState<SelectedAddOns>({});
   const [quantity, setQuantity] = useState(1);
 
@@ -133,19 +137,23 @@ function Page() {
       setIsLoading(true);
       setError(null);
       try {
-        const response = await fetch(`/api/stores/${storeId}/food/${foodId}`, {
+        const branchId = currentBranchSelection(storeId);
+        const branchQuery = branchId && branchId !== "all" ? `?branch_id=${encodeURIComponent(branchId)}` : "";
+        const response = await fetch(`/api/stores/${encodeURIComponent(storeId)}/food/${encodeURIComponent(foodId)}${branchQuery}`, {
           cache: "no-store",
         });
         if (!response.ok) throw new Error("Failed to fetch food item");
         const result = await response.json();
         if (result.status === "success" && result.data) {
           setFood(result.data);
+          if (result.data.type === "Bundle") setSelectedBundle(result.data.bundleConfig?.[0] || null);
           // Auto-select first portion for Simple items
           if (result.data.type === "Simple" && result.data.portion?.length > 0) {
-            setSelectedPortion(result.data.portion[0]);
+            setSelectedPortion(result.data.portion.find((portion: Portion) => (portion.branch_stock ?? portion.stockQuantity) == null || Number(portion.branch_stock ?? portion.stockQuantity) > 0) || result.data.portion[0]);
           }
           if (result.data.type === "Customizable") {
             const firstServingType =
+              result.data.servingTypePricing?.find((entry: { stockQuantity?: number | null; branch_stock?: number | null }) => (entry.branch_stock ?? entry.stockQuantity) == null || Number(entry.branch_stock ?? entry.stockQuantity) > 0)?.servingType ||
               result.data.servingTypePricing?.[0]?.servingType ||
               result.data.servingType?.[0] ||
               "";
@@ -168,7 +176,9 @@ function Page() {
     const fetchRelated = async () => {
       if (!storeId) return;
       try {
-        const response = await fetch(`/api/stores/${storeId}/food`, {
+        const branchId = currentBranchSelection(storeId);
+        const branchQuery = branchId && branchId !== "all" ? `?branch_id=${encodeURIComponent(branchId)}` : "";
+        const response = await fetch(`/api/stores/${encodeURIComponent(storeId)}/food${branchQuery}`, {
           cache: "no-store",
         });
         if (!response.ok) return;
@@ -246,7 +256,7 @@ function Page() {
       return servingTypePrice + addOnTotal;
     }
     if (food.type === "Bundle") {
-      const bundleTotal = food.bundleConfig.reduce((sum, b) => sum + b.price, 0);
+      const bundleTotal = selectedBundle?.price || 0;
       const addOnTotal = Object.values(selectedAddOns)
         .flat()
         .reduce((sum, o) => sum + (o.price * o.quantity), 0);
@@ -256,16 +266,21 @@ function Page() {
   })();
 
   const totalPrice = basePrice * quantity;
+  const selectedOptionStock = !food ? undefined : food.type === "Simple"
+    ? selectedPortion?.branch_stock ?? selectedPortion?.stockQuantity
+    : food.type === "Customizable"
+      ? (() => { const option = food.servingTypePricing?.find((entry) => entry.servingType === selectedServingType); return option?.branch_stock ?? option?.stockQuantity; })()
+      : selectedBundle?.branch_stock ?? selectedBundle?.stockQuantity;
   const bundleMaxQuantity =
-    food?.type === "Bundle" && food.bundleConfig.length > 0
-      ? Math.min(...food.bundleConfig.map((bundle) => bundle.maxCount))
+    selectedOptionStock != null
+      ? Math.max(0, Number(selectedOptionStock))
       : null;
 
   // ── Validation ───────────────────────────────────────────────────────────
 
   const isReadyToAdd = (() => {
     if (!food) return false;
-    if (food.status === "Out of Stock") return false;
+    if (food.status === "Out of Stock" || (selectedOptionStock != null && Number(selectedOptionStock) <= 0)) return false;
     if (food.type === "Simple") return !!selectedPortion;
     if (food.type === "Customizable") {
       if (!selectedServingType) return false;
@@ -273,7 +288,7 @@ function Page() {
         .filter((g) => g.isRequired)
         .every((g) => (selectedAddOns[g.uid] || []).length > 0);
     }
-    return true;
+    return food.bundleConfig.length > 0 && !!selectedBundle;
   })();
 
   // ── Cart ─────────────────────────────────────────────────────────────────
@@ -297,7 +312,7 @@ function Page() {
         .map((o) => `${o.uid}:${o.quantity}`)
         .sort()
         .join("-");
-      return `${food.uid}-${addOnKey}`;
+      return `${food.uid}-${selectedBundle?.uid || ""}-${addOnKey}`;
     }
     return food.uid;
   };
@@ -307,24 +322,15 @@ function Page() {
     const item = cart.find((c) => c.id === id);
     return item?.quantity || 0;
   })();
-  const currentBundleCartQty =
-    food?.type === "Bundle"
-      ? cart
-          .filter(item => item.foodSelection?.productUid === food.uid)
-          .reduce((total, item) => total + item.quantity, 0)
-      : 0;
   const remainingBundleQuantity =
     bundleMaxQuantity === null
       ? null
-      : Math.max(0, bundleMaxQuantity - currentBundleCartQty);
+      : Math.max(0, bundleMaxQuantity - currentCartQty);
 
   const handleAddToCart = () => {
     if (!food || !isReadyToAdd) return;
 
-    const quantityToAdd =
-      remainingBundleQuantity === null
-        ? quantity
-        : Math.min(quantity, remainingBundleQuantity);
+    const quantityToAdd = remainingBundleQuantity === null ? quantity : Math.min(quantity, remainingBundleQuantity);
 
     if (quantityToAdd <= 0) return;
 
@@ -339,6 +345,8 @@ function Page() {
       ? `${food.name} (${selectedServingType}) + ${addOnNames}`
       : food.type === "Customizable" && selectedServingType
       ? `${food.name} (${selectedServingType})`
+      : food.type === "Bundle" && selectedBundle
+      ? `${food.name} (${selectedBundle.name})${addOnNames ? ` + ${addOnNames}` : ""}`
       : addOnNames
       ? `${food.name} + ${addOnNames}`
       : food.name;
@@ -359,8 +367,8 @@ function Page() {
             addOnGroupOption: options.map((o) => ({ uid: o.uid, quantity: o.quantity })),
           })),
       }),
-      ...(food.type === "Bundle" && food.bundleConfig.length > 0 && {
-        bundleConfig: { uid: food.bundleConfig[0].uid, quantity: 1 },
+      ...(food.type === "Bundle" && selectedBundle && {
+        bundleConfig: { uid: selectedBundle.uid, name: selectedBundle.name, quantity: 1 },
         addOnGroup: Object.entries(selectedAddOns)
           .filter(([, options]) => options.length > 0)
           .map(([groupUid, options]) => ({
@@ -395,10 +403,24 @@ function Page() {
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center h-screen bg-[#FCFCFC]">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#4FCA6A] mx-auto mb-4" />
-          <p className="text-gray-600">Loading...</p>
+      <div className="min-h-screen bg-[#FCFCFC] px-4 py-6 md:px-8">
+        <div className="mx-auto grid max-w-7xl gap-8 lg:grid-cols-[minmax(0,1fr)_420px]">
+          <div className="space-y-4">
+            <Skeleton className="aspect-square w-full rounded-2xl" />
+            <div className="grid grid-cols-4 gap-3">
+              {Array.from({ length: 4 }).map((_, index) => (
+                <Skeleton key={index} className="aspect-square rounded-xl" />
+              ))}
+            </div>
+          </div>
+          <div className="space-y-5">
+            <Skeleton className="h-6 w-2/3" />
+            <Skeleton className="h-10 w-1/2" />
+            <Skeleton className="h-4 w-full" />
+            <Skeleton className="h-4 w-5/6" />
+            <Skeleton className="h-28 w-full rounded-xl" />
+            <Skeleton className="h-12 w-full rounded-xl" />
+          </div>
         </div>
       </div>
     );
@@ -418,7 +440,7 @@ function Page() {
     );
   }
 
-  const isUnavailable = food.status === "Out of Stock";
+  const isUnavailable = food.status === "Out of Stock" || (selectedOptionStock != null && Number(selectedOptionStock) <= 0);
 
   return (
     <div className="flex flex-col bg-[#FCFCFC]">
@@ -442,7 +464,7 @@ function Page() {
         </div>
       </div>
 
-      <div className="p-6 flex flex-col md:flex-row justify-between gap-4 md:h-screen md:overflow-hidden">
+      <div className="flex flex-col justify-between gap-4 p-4 sm:p-6 md:h-screen md:flex-row md:overflow-hidden">
 
         {/* ── Left Column ─────────────────────────────────────────────────── */}
         <div className="w-full md:w-[45%] md:overflow-y-auto md:h-full">
@@ -523,6 +545,20 @@ function Page() {
                   )}
                 </div>
 
+                <div className="grid gap-3 sm:grid-cols-3">
+                  {[
+                    { icon: Truck, label: "Vendor delivery", text: "Food orders can be fulfilled directly by the vendor." },
+                    { icon: CreditCard, label: "Coupon-ready", text: "Free-delivery coupons can skip payment at zero balance." },
+                    { icon: MessageCircle, label: "Chat checkout", text: "Menu ordering can extend to WhatsApp and web chat." },
+                  ].map((item) => (
+                    <div key={item.label} className="rounded-xl border border-gray-100 bg-white p-3">
+                      <item.icon className="h-4 w-4 text-[#4FCA6A]" />
+                      <p className="mt-2 text-xs font-semibold">{item.label}</p>
+                      <p className="mt-1 text-[11px] leading-4 text-gray-500">{item.text}</p>
+                    </div>
+                  ))}
+                </div>
+
                 {/* ── SIMPLE: Portion selector ───────────────────────────── */}
                 {food.type === "Simple" && food.portion.length > 0 && (
                   <div>
@@ -531,22 +567,23 @@ function Page() {
                       {food.portion.map((p) => (
                         <button
                           key={p.uid}
-                          onClick={() => setSelectedPortion(p)}
-                          className={`w-full flex items-center justify-between px-4 py-3 rounded-xl border-2 text-sm transition-all ${
+                          onClick={() => { if ((p.branch_stock ?? p.stockQuantity) == null || Number(p.branch_stock ?? p.stockQuantity) > 0) setSelectedPortion(p); }}
+                          disabled={(p.branch_stock ?? p.stockQuantity) != null && Number(p.branch_stock ?? p.stockQuantity) <= 0}
+                          className={`flex w-full min-w-0 items-start justify-between gap-3 rounded-xl border-2 px-3 py-3 text-left text-sm transition-all sm:px-4 ${
                             selectedPortion?.uid === p.uid
                               ? "border-[#4FCA6A] bg-[#4FCA6A]/5"
                               : "border-gray-100 hover:border-gray-200"
                           }`}
                         >
-                          <div className="flex flex-col items-start">
-                            <span className="font-medium">{p.name}</span>
+                          <div className="flex min-w-0 flex-1 flex-col items-start">
+                            <span className="font-medium">{p.name}{(p.branch_stock ?? p.stockQuantity) != null && Number(p.branch_stock ?? p.stockQuantity) <= 0 ? " · Sold out" : ""}</span>
                             <span className="text-xs text-gray-400 flex items-center gap-1 mt-0.5">
                               <Clock className="w-3 h-3" />
                               {p.startPrepTime}–{p.endPrepTime} mins · {p.servingPerServingType} {p.servingType}
                             </span>
                           </div>
-                          <span className="font-semibold text-[#4FCA6A]">
-                            ₦{p.price.toLocaleString()}
+                          <span className="shrink-0 font-semibold text-[#4FCA6A]">
+                            {formatStoreCurrency(p.price)}
                           </span>
                         </button>
                       ))}
@@ -566,20 +603,24 @@ function Page() {
                               (entry) => entry.servingType === type
                             )?.price || 0;
                             const isSelected = selectedServingType === type;
+                            const serving = food.servingTypePricing?.find((entry) => entry.servingType === type);
+                            const servingStock = serving?.branch_stock ?? serving?.stockQuantity;
+                            const soldOut = servingStock != null && Number(servingStock) <= 0;
 
                             return (
                               <button
                                 key={type}
-                                onClick={() => setSelectedServingType(type)}
-                                className={`w-full flex items-center justify-between px-4 py-3 rounded-xl border-2 text-sm transition-all ${
+                                onClick={() => { if (!soldOut) setSelectedServingType(type); }}
+                                disabled={soldOut}
+                                className={`flex w-full min-w-0 items-start justify-between gap-3 rounded-xl border-2 px-3 py-3 text-left text-sm transition-all sm:px-4 ${
                                   isSelected
                                     ? "border-[#4FCA6A] bg-[#4FCA6A]/5"
                                     : "border-gray-100 hover:border-gray-200"
                                 }`}
                               >
-                                <span className="font-medium capitalize">{type}</span>
-                                <span className="font-semibold text-[#4FCA6A]">
-                                  ₦{price.toLocaleString()}
+                                <span className="min-w-0 break-words font-medium capitalize">{type}{soldOut ? " · Sold out" : ""}</span>
+                                <span className="shrink-0 font-semibold text-[#4FCA6A]">
+                                  {formatStoreCurrency(price)}
                                 </span>
                               </button>
                             );
@@ -624,23 +665,23 @@ function Page() {
                                   }}
                                   role="button"
                                   tabIndex={0}
-                                  className={`w-full flex items-center justify-between px-4 py-3 rounded-xl border-2 text-sm transition-all ${
+                                  className={`flex w-full min-w-0 items-start justify-between gap-3 rounded-xl border-2 px-3 py-3 text-left text-sm transition-all sm:px-4 ${
                                     isSelected
                                       ? "border-[#4FCA6A] bg-[#4FCA6A]/5"
                                       : "border-gray-100 hover:border-gray-200"
                                   }`}
                                 >
-                                  <div className="flex items-center gap-3">
+                                  <div className="flex min-w-0 flex-1 items-start gap-3">
                                     <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center flex-shrink-0 ${
                                       isSelected ? "border-[#4FCA6A] bg-[#4FCA6A]" : "border-gray-300"
                                     }`}>
                                       {isSelected && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
                                     </div>
-                                    <span className="font-medium">{option.name}</span>
+                                    <span className="min-w-0 break-words font-medium">{option.name}</span>
                                   </div>
-                                  <div className="flex items-center gap-3">
+                                  <div className="flex shrink-0 items-center gap-3">
                                     <span className="text-[#4FCA6A] font-semibold">
-                                      +₦{option.price.toLocaleString()}
+                                      +{formatStoreCurrency(option.price)}
                                     </span>
                                     {isSelected && (
                                       <div
@@ -684,21 +725,23 @@ function Page() {
                 {food.type === "Bundle" && food.bundleConfig.length > 0 && (
                   <div className="space-y-5">
                     <div>
-                      <h3 className="text-sm font-semibold mb-2">Bundle Includes</h3>
+                      <h3 className="text-sm font-semibold mb-2">Choose a bundle</h3>
                       <div className="space-y-2">
                         {food.bundleConfig.map((bundle) => (
-                          <div
+                          <button type="button"
                             key={bundle.uid}
-                            className="flex items-center justify-between px-4 py-3 rounded-xl border border-gray-100 bg-gray-50"
+                            onClick={() => setSelectedBundle(bundle)}
+                            disabled={(bundle.branch_stock ?? bundle.stockQuantity) != null && Number(bundle.branch_stock ?? bundle.stockQuantity) <= 0}
+                            className={`flex w-full items-center justify-between px-4 py-3 rounded-xl border text-left disabled:opacity-50 ${selectedBundle?.uid === bundle.uid ? "border-[var(--store-primary)] bg-[var(--store-primary)]/5" : "border-gray-100 bg-gray-50"}`}
                           >
                             <div className="flex flex-col">
                               <span className="text-sm font-medium">{bundle.name}</span>
                               <span className="text-xs text-gray-400">{bundle.category}</span>
                             </div>
                             <span className="text-sm font-semibold text-[#4FCA6A]">
-                              ₦{bundle.price.toLocaleString()}
+                              {formatStoreCurrency(bundle.price)}
                             </span>
-                          </div>
+                          </button>
                         ))}
                       </div>
                     </div>
@@ -755,7 +798,7 @@ function Page() {
                                   </div>
                                   <div className="flex items-center gap-3">
                                     <span className="text-[#4FCA6A] font-semibold">
-                                      +₦{option.price.toLocaleString()}
+                                      +{formatStoreCurrency(option.price)}
                                     </span>
                                     {isSelected && (
                                       <div
@@ -797,15 +840,15 @@ function Page() {
 
                 {/* ── Price + Add to Cart ────────────────────────────────── */}
                 <Card className="shadow-none border-[#F5F5F5] dark:border-[#1F1F1F]">
-                  <CardContent className="flex items-center justify-between pt-6">
-                    <div>
+                  <CardContent className="flex flex-col items-stretch gap-4 pt-6 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
                       <span className="text-xs text-gray-500">Total Price</span>
                       <h3 className="text-xl font-bold">
-                        {totalPrice > 0 ? `₦${totalPrice.toLocaleString()}` : "—"}
+                        {totalPrice > 0 ? formatStoreCurrency(totalPrice) : "—"}
                       </h3>
                       {quantity > 1 && basePrice > 0 && (
                         <p className="text-xs text-gray-400">
-                          ₦{basePrice.toLocaleString()} × {quantity}
+                          {formatStoreCurrency(basePrice)} × {quantity}
                         </p>
                       )}
                     </div>
@@ -820,7 +863,7 @@ function Page() {
                         disabled={!isReadyToAdd || remainingBundleQuantity === 0}
                       >
                         {remainingBundleQuantity === 0
-                          ? `Bundle Limit Reached (${currentBundleCartQty})`
+                          ? `Stock Limit Reached (${currentCartQty})`
                           : currentCartQty > 0
                           ? `In Cart (${currentCartQty})`
                           : "Add to Cart"}
@@ -871,7 +914,7 @@ function Page() {
           </div>
 
           <h3 className="font-semibold mb-4">You might also like</h3>
-          <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-3 gap-3">
             {relatedItems
               .filter((item) =>
                 item.name.toLowerCase().includes(searchQuery.toLowerCase())
@@ -880,24 +923,24 @@ function Page() {
                 const cardPrice = getFoodCardPrice(item);
 
                 return (
-                  <Link key={item.uid} href={`/storefront/${storeId}/food/${item.uid}`}>
-                    <div className="flex flex-col rounded-2xl border border-[#F5F5F5] hover:border-[#4FCA6A] transition-colors cursor-pointer">
+                  <Link key={item.uid} href={`/storefront/${storeId}/food/${item.uid}`} className="block min-w-0">
+                    <div className="flex h-full min-w-0 flex-col overflow-hidden rounded-2xl border border-[#F5F5F5] hover:border-[#4FCA6A] transition-colors cursor-pointer">
                       <div className="relative w-full h-36 rounded-t-2xl overflow-hidden">
                         <Image
                           src={item.product_images[0] || Banner}
                           alt={item.name}
                           fill
                           className="object-cover"
-                          sizes="(max-width: 768px) 50vw, 33vw"
+                          sizes="(max-width: 419px) 90vw, (max-width: 1023px) 45vw, 20vw"
                         />
                       </div>
-                      <div className="p-2">
-                        <p className="text-xs font-medium line-clamp-2">{item.name}</p>
-                        <div className="flex items-center justify-between mt-1.5">
+                      <div className="mt-auto min-w-0 p-3">
+                        <p className="break-words text-sm font-medium leading-5 line-clamp-2">{item.name}</p>
+                        <div className="mt-2 flex min-w-0 flex-col items-start gap-1 sm:flex-row sm:items-center sm:justify-between">
                           {cardPrice !== null && (
-                            <span className="text-sm font-semibold">₦{cardPrice.toLocaleString()}</span>
+                            <span className="min-w-0 break-words text-sm font-semibold">{formatStoreCurrency(cardPrice)}</span>
                           )}
-                          <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full ${
+                          <span className={`max-w-full break-words text-[10px] font-medium px-1.5 py-0.5 rounded-full ${
                             item.type === "Customizable"
                               ? "bg-[#4FCA6A]/10 text-[#4FCA6A]"
                               : item.type === "Bundle"
