@@ -5,14 +5,15 @@ import React from 'react'
 import Image from 'next/image'
 import { useRouter, useParams } from 'next/navigation'
 import { Button } from '@/components/ui/button'
-import { PlusIcon } from 'lucide-react'
+import { PlusIcon, Trash2 } from 'lucide-react'
 import MinusIcon from '@/components/svgIcons/MinusIcon'
-import { useCart } from '@/context/CartContext'
+import { getCartVariantLabel, useCart } from '@/context/CartContext'
+import { formatStoreCurrency } from '@/lib/currency'
 import TrashIcon from './svgIcons/TrashIcon'
 import SpeedafIcon from './svgIcons/SpeedafIcon'
 
 export default function CartView() {
-  const { cart, updateQuantity, removeFromCart, getCartTotal } = useCart()
+  const { cart, updateQuantity, removeFromCart, getCartTotal, clearCart } = useCart()
   const router = useRouter()
   const params = useParams()
   const storeId = params.storeId as string
@@ -31,8 +32,20 @@ export default function CartView() {
   return (
     <div className="w-full h-full flex flex-col">
       {/* Cart Header */}
-      <div className="pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-4">
         <h2 className="text-xl font-semibold">Cart ({cart.length})</h2>
+        {cart.length > 0 && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="text-red-600 hover:bg-red-50 hover:text-red-700"
+            onClick={clearCart}
+          >
+            <Trash2 className="h-4 w-4" />
+            Clear cart
+          </Button>
+        )}
       </div>
 
       {/* Cart Items - Scrollable */}
@@ -61,9 +74,18 @@ export default function CartView() {
                   <div className="flex-1 flex flex-col justify-between">
                     <div>
                       <h3 className="font-medium text-sm">{item.name}</h3>
+                      {item.foodSelection?.type === 'Customizable' && (
+                        <div className="mt-1 space-y-0.5 text-xs text-gray-500">
+                          <p>Serving: {item.foodSelection.servingLabel || item.foodSelection.servingType || 'Selected'} × {item.quantity}</p>
+                          {item.foodSelection.addOnGroup?.flatMap(group => group.addOnGroupOption).length ? (
+                            <p>Add-ons: {item.foodSelection.addOnGroup.flatMap(group => group.addOnGroupOption).map(option => `${option.name || 'Option'} × ${option.quantity}`).join(', ')}</p>
+                          ) : null}
+                        </div>
+                      )}
+                      {item.variant && <p className="mt-1 text-xs text-gray-500">Selected option: {getCartVariantLabel(item.variant)}</p>}
                       <p className="text-xs text-gray-500 mt-1">Few units left</p>
                     </div>
-                    <p className="font-semibold">₦{item.price.toLocaleString()}</p>
+                    <p className="font-semibold">{formatStoreCurrency(item.price)}</p>
                   </div>
                 </div>
 
@@ -118,7 +140,7 @@ export default function CartView() {
         <div className="mt-6 pt-6 border-t space-y-4">
           <div className="flex justify-between items-center">
             <span className="font-medium">Subtotal</span>
-            <span className="font-bold text-lg">₦{subtotal.toLocaleString()}</span>
+            <span className="font-bold text-lg">{formatStoreCurrency(subtotal)}</span>
           </div>
 
           <Button 
@@ -126,7 +148,7 @@ export default function CartView() {
             onClick={handleCheckout}
             disabled={!storeId}
           >
-            Checkout (₦{subtotal.toLocaleString()})
+            Checkout ({formatStoreCurrency(subtotal)})
           </Button>
         </div>
       )}

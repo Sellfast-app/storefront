@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react'
 import { StaticImageData } from 'next/image'
+import { toast } from 'sonner'
 
 export interface FoodPortionSelection {
   uid: string;
@@ -11,6 +12,7 @@ export interface FoodPortionSelection {
 export interface FoodAddOnOptionSelection {
   uid: string;
   quantity: number;
+  name?: string;
 }
 
 export interface FoodAddOnGroupSelection {
@@ -21,12 +23,14 @@ export interface FoodAddOnGroupSelection {
 export interface FoodBundleConfigSelection {
   uid: string;
   quantity: number;
+  name?: string;
 }
 
 export interface FoodSelection {
   type: 'Simple' | 'Customizable' | 'Bundle';
   productUid: string; // the food item's uid — used as product_id in the order
   servingType?: string;
+  servingLabel?: string;
   portion?: FoodPortionSelection[];
   addOnGroup?: FoodAddOnGroupSelection[];
   bundleConfig?: FoodBundleConfigSelection;
@@ -42,6 +46,8 @@ export interface CartProduct {
   description: string
   maxQuantity?: number
   variant?: {
+    name?: string;
+    sku?: string;
     size: string
     color: string
     price?: number
@@ -50,13 +56,21 @@ export interface CartProduct {
   foodSelection?: FoodSelection
 }
 
+export function getCartVariantLabel(variant?: CartProduct["variant"]) {
+  if (!variant) return "";
+  const name = variant.name?.trim();
+  if (name) return name;
+  return [variant.size, variant.color].map(value => value?.trim()).filter(Boolean).join(" / ");
+}
+
 interface CartItem extends CartProduct {
   quantity: number
 }
 
 interface CartContextType {
   cart: CartItem[]
-  addToCart: (product: CartProduct, quantity?: number) => void
+  hydrated: boolean
+  addToCart: (product: CartProduct, quantity?: number) => boolean
   removeFromCart: (productId: number | string) => void
   updateQuantity: (productId: number | string, quantity: number) => void
   clearCart: () => void
@@ -71,6 +85,13 @@ const getCartKey = () => {
   if (typeof window === 'undefined') return 'swiftree_cart';
   const match = window.location.pathname.match(/\/storefront\/([^/]+)/);
   return match ? `swiftree_cart_${match[1]}` : 'swiftree_cart';
+};
+
+const requiresBranchSelection = () => {
+  if (typeof window === 'undefined') return false;
+  const routeStoreId = window.location.pathname.match(/\/storefront\/([^/]+)/)?.[1];
+  const storeId = routeStoreId || localStorage.getItem('swiftree:active-store-id');
+  return Boolean(storeId && localStorage.getItem(`swiftree:branch:${storeId}`) === 'all');
 };
 
 export function CartProvider({ children }: { children: ReactNode }) {
@@ -102,20 +123,19 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, [cart, hydrated]);
 
   const addToCart = (product: CartProduct, quantity: number = 1) => {
+    if (requiresBranchSelection()) {
+      toast.error('Select a branch before adding items to your cart.');
+      return false;
+    }
     setCart(prevCart => {
-      const productUid = product.foodSelection?.productUid;
-      const currentProductQuantity = productUid
-        ? prevCart
-            .filter(item => item.foodSelection?.productUid === productUid)
-            .reduce((total, item) => total + item.quantity, 0)
-        : 0;
+      const existingItem = prevCart.find(item => item.id === product.id);
+      const currentQuantity = existingItem?.quantity || 0;
       const allowedQuantity = product.maxQuantity !== undefined
-        ? Math.min(quantity, Math.max(0, product.maxQuantity - currentProductQuantity))
+        ? Math.min(quantity, Math.max(0, product.maxQuantity - currentQuantity))
         : quantity;
 
       if (allowedQuantity <= 0) return prevCart;
 
-      const existingItem = prevCart.find(item => item.id === product.id);
       if (existingItem) {
         const newQty = existingItem.quantity + allowedQuantity;
         if (newQty <= 0) return prevCart.filter(item => item.id !== product.id);
@@ -126,6 +146,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         return [...prevCart, { ...product, quantity: allowedQuantity }];
       }
     });
+    return true;
   };
 
   const removeFromCart = (productId: number | string) => {
@@ -138,19 +159,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
       prevCart.map(item => {
         if (item.id !== productId) return item;
 
-        const productUid = item.foodSelection?.productUid;
-        const otherProductQuantity =
-          productUid && item.maxQuantity !== undefined
-            ? prevCart
-                .filter(
-                  cartItem =>
-                    cartItem.id !== productId &&
-                    cartItem.foodSelection?.productUid === productUid
-                )
-                .reduce((total, cartItem) => total + cartItem.quantity, 0)
-            : 0;
         const nextQuantity = item.maxQuantity !== undefined
-          ? Math.min(quantity, Math.max(0, item.maxQuantity - otherProductQuantity))
+          ? Math.min(quantity, item.maxQuantity)
           : quantity;
 
         return { ...item, quantity: nextQuantity };
@@ -177,7 +187,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   return (
     <CartContext.Provider value={{
-      cart, addToCart, removeFromCart, updateQuantity,
+      cart, hydrated, addToCart, removeFromCart, updateQuantity,
       clearCart, getCartTotal, getCartItemCount, isFoodCart
     }}>
       {children}

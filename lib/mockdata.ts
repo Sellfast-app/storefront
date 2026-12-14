@@ -25,10 +25,16 @@ export interface Portion {
   productUid: string;
   name: string;
   price: number;
+  base_price?: number;
+  discount_amount?: number;
   startPrepTime: number;
   endPrepTime: number;
   servingType: string;
   servingPerServingType: number;
+  stockQuantity?: number | null;
+  lowStockThreshold?: number | null;
+  branch_stock?: number | null;
+  branch_available?: boolean;
 }
 
 export interface BundleConfig {
@@ -37,13 +43,25 @@ export interface BundleConfig {
   productUid: string;
   name: string;
   price: number;
+  base_price?: number;
+  discount_amount?: number;
   category: string;
   maxCount: number;
+  stockQuantity?: number | null;
+  lowStockThreshold?: number | null;
+  branch_stock?: number | null;
+  branch_available?: boolean;
 }
 
 export interface ServingTypePricing {
   servingType: string;
   price: number;
+  base_price?: number;
+  discount_amount?: number;
+  stockQuantity?: number | null;
+  lowStockThreshold?: number | null;
+  branch_stock?: number | null;
+  branch_available?: boolean;
 }
 
 export interface FoodItem {
@@ -65,6 +83,8 @@ export interface FoodItem {
   portion: Portion[];
   bundleConfig: BundleConfig[];
   servingTypePricing?: ServingTypePricing[];
+  discount_type?: "fixed" | "percentage" | null;
+  discount_value?: number | string | null;
 }
 
 export interface FoodApiResponse {

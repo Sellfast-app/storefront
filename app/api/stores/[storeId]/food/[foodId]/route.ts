@@ -1,5 +1,7 @@
 // app/api/stores/[storeId]/food/[foodId]/route.ts
 import { NextRequest, NextResponse } from "next/server";
+import { isMockFoodStorefront, mockStorefrontFoodItems } from "@/lib/storefront-mock";
+import { foodBranchProducts, type BranchId } from "@/lib/branch-preview";
 
 const NO_STORE_HEADERS = {
   "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
@@ -13,6 +15,7 @@ export async function GET(
 ) {
   try {
     const { storeId, foodId } = await params;
+    const branchId = request.nextUrl.searchParams.get("branch_id");
 
     if (!storeId || !foodId) {
       return NextResponse.json(
@@ -21,12 +24,33 @@ export async function GET(
       );
     }
 
+    if (isMockFoodStorefront(storeId)) {
+      const mockItems = branchId === "all" || branchId === "main" || branchId === "lagos"
+        ? foodBranchProducts(branchId as BranchId | "all")
+        : mockStorefrontFoodItems;
+      const item = mockItems.find(
+        (food) => food.uid === foodId || String(food.id) === foodId
+      );
+
+      if (!item) {
+        return NextResponse.json(
+          { status: "error", message: "Food item not found" },
+          { status: 404 }
+        );
+      }
+
+      return NextResponse.json(
+        { status: "success", data: { ...item, storeId } },
+        { headers: NO_STORE_HEADERS }
+      );
+    }
+
     // Call our own working food list route internally instead of hitting upstream directly
     const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 
       `${request.nextUrl.protocol}//${request.nextUrl.host}`;
 
     const listResponse = await fetch(
-      `${baseUrl}/api/stores/${storeId}/food`,
+      `${baseUrl}/api/stores/${encodeURIComponent(storeId)}/food${branchId && branchId !== "all" ? `?branch_id=${encodeURIComponent(branchId)}` : ""}`,
       {
         method: "GET",
         headers: {

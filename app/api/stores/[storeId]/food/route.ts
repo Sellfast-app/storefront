@@ -1,5 +1,7 @@
 // app/api/stores/[storeId]/food/route.ts
 import { NextRequest, NextResponse } from "next/server";
+import { isMockFoodStorefront, mockStorefrontFoodItems } from "@/lib/storefront-mock";
+import { foodBranchProducts, type BranchId } from "@/lib/branch-preview";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL;
 
@@ -15,11 +17,26 @@ export async function GET(
 ) {
   try {
     const { storeId } = await params;
+    const branchId = request.nextUrl.searchParams.get("branch_id");
 
     if (!storeId) {
       return NextResponse.json(
         { status: "error", message: "Store ID is required" },
         { status: 400 }
+      );
+    }
+
+    if (isMockFoodStorefront(storeId)) {
+      const mockItems = branchId === "all" || branchId === "main" || branchId === "lagos"
+        ? foodBranchProducts(branchId as BranchId | "all")
+        : mockStorefrontFoodItems;
+      return NextResponse.json(
+        {
+          status: "success",
+          message: "OK",
+          data: mockItems.map((item) => ({ ...item, storeId })),
+        },
+        { headers: NO_STORE_HEADERS }
       );
     }
 
@@ -50,7 +67,7 @@ export async function GET(
 
     try {
       const response = await fetch(
-        `${API_BASE_URL}/api/products/food/global/${storeId}`,
+        `${API_BASE_URL}/api/products/food/global/${storeId}${branchId && branchId !== "all" ? `?branch_id=${encodeURIComponent(branchId)}` : ""}`,
         {
           method: "GET",
           headers,
