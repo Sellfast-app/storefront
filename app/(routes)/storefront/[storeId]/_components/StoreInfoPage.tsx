@@ -353,7 +353,7 @@ export default function StoreInfoPage({ kind }: { kind: PageKind }) {
       try {
         const response = await fetch(`/api/stores/${storeId}`);
         const result = await response.json();
-        const nextStore = result?.data || result?.store || result;
+        const nextStore = result?.data?.storeDetails || result?.data || result?.store || result;
         if (mounted) setStore(nextStore);
       } catch {
         if (mounted) setStore(null);

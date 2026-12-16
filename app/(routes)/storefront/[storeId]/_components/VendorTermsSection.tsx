@@ -20,7 +20,7 @@ export default function VendorTermsSection({ storeId }: { storeId: string }) {
       .then(async (response) => {
         if (!response.ok) return null;
         const result = await response.json();
-        return (result?.data || result?.store || result) as StorePolicyResponse;
+        return (result?.data?.storeDetails || result?.data || result?.store || result) as StorePolicyResponse;
       })
       .then((store) => {
         if (!controller.signal.aborted) setPolicy(store);
