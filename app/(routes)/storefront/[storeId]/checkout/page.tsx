@@ -1586,17 +1586,11 @@ export default function CheckoutPage() {
               </div>
               <div className='flex items-center justify-between'>
                 <span className='text-sm'>Subtotal</span>
-                <span className='text-sm'>{formatStoreCurrency(baseItemsTotal)}</span>
+                <span className='text-sm'>{formatStoreCurrency(baseItemsTotal + markupTotal)}</span>
               </div>
-              {markupTotal > 0 && (
-                <div className='flex items-center justify-between'>
-                  <span className='text-sm'>Product markup</span>
-                  <span className='text-sm'>{formatStoreCurrency(markupTotal)}</span>
-                </div>
-              )}
               {platformFee > 0 && (
                 <div className='flex items-center justify-between'>
-                  <span className='text-sm'>Swiftree platform fee</span>
+                  <span className='text-sm'>Platform fee</span>
                   <span className='text-sm'>{formatStoreCurrency(platformFee)}</span>
                 </div>
               )}
@@ -1620,7 +1614,7 @@ export default function CheckoutPage() {
                   </div>
                   <div className='flex items-center justify-between'>
                     <span className='text-sm'>Remaining item balance</span>
-                    <span className='text-sm'>{formatStoreCurrency(remainingItemsTotal)}</span>
+                    <span className='text-sm'>{formatStoreCurrency(remainingItemsTotal + markupTotal)}</span>
                   </div>
                 </>
               )}
