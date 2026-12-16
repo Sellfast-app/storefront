@@ -3,7 +3,6 @@
 
 import Image from "next/image";
 import { currentBranchSelection, foodBranchProducts, retailBranchProducts, selectedBranch, previewBranches } from "@/lib/branch-preview";
-import { TicketPaymentPreview } from "@/components/ticket-payment-preview";
 import Link from "next/link";
 import React, { useState, useEffect, useRef } from "react";
 import { useParams } from "next/navigation";
@@ -97,6 +96,10 @@ interface StoreDetails {
       text_color: string;
     };
     storefront_footer_image?: string;
+    storefront_about_us?: string;
+    storefront_banner_style?: "portrait" | "carousel";
+    storefront_banner_images?: string[];
+    storefront_carousel_slides?: Array<{ image: string; title?: string; description?: string }>;
     address_line_2: string;
     instagram?: string;
     facebook?: string;
@@ -938,25 +941,24 @@ function V2RetailStorefront({
     }
   }, [activeCategory, collectionTabKey]);
 
-  const heroBanners: { image: string | null; headline: string; sub: string }[] =
-    storeDetails.banner_images && storeDetails.banner_images.length > 0
-      ? storeDetails.banner_images.map((img, i) => ({
-          image: getImageUrl(img),
-          headline: i === 0 ? storeDetails.store_name : `${storeDetails.store_name} Collection`,
-          sub: storeDetails.store_description || "Shop curated products and checkout securely.",
-        }))
-      : [
-          {
-            image: bannerUrl,
-            headline: storeDetails.store_name,
-            sub: storeDetails.store_description || "Shop curated products and checkout securely.",
-          },
-          {
-            image: bannerUrl,
-            headline: `${storeDetails.store_name} Collection`,
-            sub: "Explore our latest arrivals and bestsellers.",
-          },
-        ];
+  const configuredBannerImages = storeDetails.banner_images?.length
+    ? storeDetails.banner_images
+    : storeDetails.metadata?.storefront_banner_images || [];
+  const configuredSlides: Array<{ image: string; title?: string; description?: string }> = storeDetails.metadata?.storefront_carousel_slides?.length
+    ? storeDetails.metadata.storefront_carousel_slides
+    : configuredBannerImages.map((image) => ({ image }));
+  const useRetailCarousel = (storeDetails.banner_style || storeDetails.metadata?.storefront_banner_style) === "carousel";
+  const heroBanners: { image: string | null; headline: string; sub: string }[] = useRetailCarousel && configuredSlides.length > 0
+    ? configuredSlides.map((slide, index) => ({
+        image: getImageUrl(slide.image),
+        headline: slide.title || (index === 0 ? storeDetails.store_name : `${storeDetails.store_name} Collection`),
+        sub: slide.description || "",
+      }))
+    : [{
+        image: getImageUrl(configuredBannerImages[0] || storeDetails.banner) || bannerUrl,
+        headline: storeDetails.store_name,
+        sub: storeDetails.store_description || "Shop curated products and checkout securely.",
+      }];
 
   const prevBanner = () =>
     setHeroBannerIndex((i) => (i === 0 ? heroBanners.length - 1 : i - 1));
@@ -1059,7 +1061,7 @@ function V2RetailStorefront({
                       <h1 className="text-4xl font-bold uppercase leading-[0.95] tracking-tight md:text-7xl">
                         {banner.headline}
                       </h1>
-                      <p className="mx-auto mt-5 max-w-xl text-base text-white/90 md:text-xl">{banner.sub}</p>
+                      {banner.sub && <p className="mx-auto mt-5 max-w-xl text-base text-white/90 md:text-xl">{banner.sub}</p>}
                       <button
                         type="button"
                         onClick={() => document.getElementById("all-products")?.scrollIntoView({ behavior: "smooth" })}
@@ -1072,20 +1074,20 @@ function V2RetailStorefront({
                 </div>
               ))}
 
-              <button
+              {heroBanners.length > 1 && <button
                 onClick={prevBanner}
                 className="absolute left-4 top-1/2 z-10 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-full bg-white/20 text-white backdrop-blur hover:bg-white/30"
               >
                 <ChevronLeft className="h-5 w-5" />
-              </button>
-              <button
+              </button>}
+              {heroBanners.length > 1 && <button
                 onClick={nextBanner}
                 className="absolute right-4 top-1/2 z-10 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-full bg-white/20 text-white backdrop-blur hover:bg-white/30"
               >
                 <ChevronRight className="h-5 w-5" />
-              </button>
+              </button>}
 
-              <div className="absolute bottom-5 left-1/2 z-10 flex -translate-x-1/2 gap-2">
+              {heroBanners.length > 1 && <div className="absolute bottom-5 left-1/2 z-10 flex -translate-x-1/2 gap-2">
                 {heroBanners.map((_, i) => (
                   <button
                     key={i}
@@ -1095,7 +1097,7 @@ function V2RetailStorefront({
                     }`}
                   />
                 ))}
-              </div>
+              </div>}
             </section>
 
             {/* ── Brand panel ── */}
@@ -1432,9 +1434,12 @@ function V2FoodStorefront({
       ) : (
         <main>
           <section className="relative h-[300px] overflow-hidden md:h-[380px]">
-            {storeDetails.banner_style === "carousel" ? (
+            {(storeDetails.banner_style || storeDetails.metadata?.storefront_banner_style) === "carousel" ? (
               <BannerCarousel
-                images={storeDetails.banner_images || []}
+                slides={(storeDetails.metadata?.storefront_carousel_slides?.length
+                  ? storeDetails.metadata.storefront_carousel_slides
+                  : (storeDetails.banner_images?.length ? storeDetails.banner_images : storeDetails.metadata?.storefront_banner_images || []).map((image) => ({ image })))
+                  .map((slide) => ({ ...slide, image: getImageUrl(slide.image) || slide.image }))}
                 autoplayInterval={5000}
               />
             ) : (
@@ -1637,6 +1642,11 @@ function V2EventStorefront({
 
   const selectedEvent = events.find((e) => e.id === selectedEventId) || events[0];
   const otherEvents = events.filter((e) => e.id !== selectedEvent?.id);
+  const eventBannerSlides = (storeDetails.metadata?.storefront_carousel_slides?.length
+    ? storeDetails.metadata.storefront_carousel_slides
+    : (storeDetails.banner_images?.length ? storeDetails.banner_images : storeDetails.metadata?.storefront_banner_images || []).map((image) => ({ image })))
+    .map((slide) => ({ ...slide, image: getImageUrl(slide.image) || slide.image }));
+  const showEventBannerCarousel = (storeDetails.banner_style || storeDetails.metadata?.storefront_banner_style) === "carousel" && eventBannerSlides.length > 0;
 
   const activeTickets = selectedEvent?.tickets.filter((t) => t.type !== "invite") || [];
 
@@ -1878,6 +1888,11 @@ function V2EventStorefront({
         </div>
       ) : (
         <main className="mx-auto max-w-6xl px-4 py-6 lg:px-6">
+          {showEventBannerCarousel && (
+            <section className="relative mb-5 h-[260px] overflow-hidden rounded-2xl md:h-[340px]">
+              <BannerCarousel slides={eventBannerSlides} autoplayInterval={5000} />
+            </section>
+          )}
 
           {isLoadingEvents ? <div className="py-24 text-center text-sm text-[#6B7280]">Loading events...</div>
             : eventsError ? <div role="alert" className="py-24 text-center text-sm text-red-600">{eventsError}</div>
@@ -2504,7 +2519,7 @@ function Page() {
 
   const logoUrl = storeDetails?.logo ? getImageUrl(storeDetails.logo) : null;
   const bannerUrl =
-    storeDetails?.banner && storeDetails.banner_style !== "carousel"
+    storeDetails?.banner && (storeDetails.banner_style || storeDetails.metadata?.storefront_banner_style) !== "carousel"
       ? getImageUrl(storeDetails.banner)
       : null;
 
@@ -2563,7 +2578,7 @@ function Page() {
     );
   }
 
-  if (isFoodBusinessType(storeDetails.business_type)) {
+  if (isFoodBusinessType(storeDetails.metadata?.v2?.business_type || storeDetails.business_type)) {
     return (
       <>
         <V2FoodStorefront {...sharedProps} foodItems={foodItems} isLoadingProducts={isLoadingProducts} />

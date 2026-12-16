@@ -1,24 +1,25 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Image from "next/image";
 import { ChevronLeft, ChevronRight, Dot } from "lucide-react";
 
 interface BannerCarouselProps {
-  images: string[];
+  slides: Array<{ image: string; title?: string; description?: string }>;
   autoplayInterval?: number;
   className?: string;
 }
 
 function BannerCarousel({
-  images,
+  slides,
   autoplayInterval = 5000,
   className = "",
 }: BannerCarouselProps) {
   const [current, setCurrent] = useState(0);
+  const images = slides.map((slide) => slide.image);
 
   const goTo = useCallback((index: number) => {
-    setCurrent((i) => (images.length > 0 ? ((index % images.length) + images.length) % images.length : 0));
+    setCurrent(images.length > 0 ? ((index % images.length) + images.length) % images.length : 0);
   }, [images.length]);
 
   const goToNext = useCallback(() => {
@@ -37,12 +38,6 @@ function BannerCarousel({
     return () => window.clearInterval(id);
   }, [autoplayInterval, goToNext, images.length]);
 
-  const animated = useMemo(() => {
-    if (images.length < 2) return images;
-    const result = [...images.slice(current), ...images.slice(0, current)];
-    return result;
-  }, [current, images.length]);
-
   if (images.length === 0) {
     return null;
   }
@@ -56,8 +51,9 @@ function BannerCarousel({
     >
       {/* Slides */}
       <div className="flex transition-transform duration-700 ease-out" style={{ transform: `translateX(-${current * 100}%)` }}>
-        {animated.map((src, index) => (
-          <div key={index} className="relative min-w-full">
+        {slides.map((slide, index) => {
+          const src = slide.image;
+          return <div key={`${src}-${index}`} className="relative min-w-full">
             <Image
               src={src}
               alt={`Banner ${index + 1}`}
@@ -67,8 +63,14 @@ function BannerCarousel({
               sizes="100vw"
             />
             <div className="absolute inset-0 bg-gradient-to-r from-black/30 via-black/10 to-transparent" />
+            {(slide?.title || slide?.description) && (
+              <div className="absolute inset-x-0 bottom-0 z-[1] p-5 text-white sm:p-8 md:p-12">
+                {slide.title && <h2 className="max-w-3xl text-2xl font-semibold sm:text-3xl md:text-5xl">{slide.title}</h2>}
+                {slide.description && <p className="mt-2 max-w-2xl text-sm leading-6 text-white/90 sm:text-base">{slide.description}</p>}
+              </div>
+            )}
           </div>
-        ))}
+        })}
       </div>
 
       {/* Left / right chevron controls */}
