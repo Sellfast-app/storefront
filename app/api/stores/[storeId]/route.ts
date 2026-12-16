@@ -16,7 +16,7 @@ export async function GET(
         'Content-Type': 'application/json',
         'x-stf-org-c': '39fda25f3410a85a0fe5e2a2d81ac2c7d8c8694bf43304fe0db413e6494f024b',
       },
-      next: { revalidate: 60 }
+      cache: 'no-store',
     })
 
     if (!response.ok) {
@@ -30,7 +30,10 @@ export async function GET(
     }
 
     const data = await response.json()
-    return NextResponse.json(data, { status: 200 })
+    return NextResponse.json(data, {
+      status: 200,
+      headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' },
+    })
     
   } catch (error) {
     console.error('Error fetching store details:', error)
