@@ -286,7 +286,7 @@ function V2StoreHeader({
   searchItems: ProductSearchItem[];
 }) {
   return (
-    <header className="sticky top-0 z-20 border-b border-[#F1F1F1] bg-white/95 backdrop-blur">
+    <header className="sticky top-0 z-20 w-full border-b border-[#F1F1F1] bg-white/95 backdrop-blur">
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 lg:px-8">
         <Link href="#" className="flex items-center gap-3 shrink-0">
           {logoUrl ? (
@@ -1008,7 +1008,7 @@ function V2RetailStorefront({
   }, [currentPage, totalPages]);
 
   return (
-    <div id="top" data-storefront-theme className="min-h-screen bg-white text-[var(--store-text)]" style={storefrontThemeStyle(storeDetails)}>
+    <div id="top" data-storefront-theme className="min-h-screen overflow-x-hidden bg-white text-[var(--store-text)]" style={storefrontThemeStyle(storeDetails)}>
       <StoreAnnouncement storeDetails={storeDetails} />
       <V2StoreHeader
         storeDetails={storeDetails}
@@ -1101,7 +1101,7 @@ function V2RetailStorefront({
             </section>
 
             {/* ── Brand panel ── */}
-            <section className="mx-auto mt-12 flex min-h-[270px] max-w-7xl items-center overflow-hidden px-6 py-10 lg:mt-16 lg:min-h-[390px] lg:px-16" style={{ backgroundColor: "var(--store-accent)" }}>
+            <section className="relative mx-auto mt-12 flex min-h-[270px] max-w-7xl items-center overflow-hidden px-6 py-10 lg:mt-16 lg:min-h-[390px] lg:px-16" style={{ backgroundColor: "var(--store-accent)" }}>
               <div className="relative z-10 max-w-xl">
                 <p className="text-xs font-semibold uppercase tracking-[0.3em]" style={{ color: "var(--store-primary)" }}>{storeDetails.store_name}</p>
                 <h2 className="mt-5 text-4xl font-semibold leading-tight text-[#111827] md:text-6xl">{storeDetails.store_description || "Discover something made for you."}</h2>
@@ -1414,7 +1414,7 @@ function V2FoodStorefront({
       );
 
   return (
-    <div data-storefront-theme className="min-h-screen bg-white text-[var(--store-text)]" style={storefrontThemeStyle(storeDetails)}>
+    <div data-storefront-theme className="min-h-screen overflow-x-hidden bg-white text-[var(--store-text)]" style={storefrontThemeStyle(storeDetails)}>
       <StoreAnnouncement storeDetails={storeDetails} />
       <V2StoreHeader
         storeDetails={storeDetails}
@@ -1821,10 +1821,10 @@ function V2EventStorefront({
   };
 
   return (
-    <div data-storefront-theme className="min-h-screen bg-[#F7F7F7] text-[var(--store-text)]" style={storefrontThemeStyle(storeDetails)}>
+    <div data-storefront-theme className="min-h-screen overflow-x-hidden bg-[#F7F7F7] text-[var(--store-text)]" style={storefrontThemeStyle(storeDetails)}>
       <StoreAnnouncement storeDetails={storeDetails} />
       {/* ── Header ── */}
-      <header className="sticky top-0 z-20 border-b border-[#EBEBEB] bg-white">
+      <header className="sticky top-0 z-20 w-full border-b border-[#EBEBEB] bg-white">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 lg:px-6">
           <Link href="#" className="flex items-center gap-2.5 shrink-0">
             {logoUrl ? (

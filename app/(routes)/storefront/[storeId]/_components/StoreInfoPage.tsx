@@ -393,7 +393,7 @@ export default function StoreInfoPage({ kind }: { kind: PageKind }) {
 
   if (kind === "contact") {
     return (
-      <main className="min-h-screen bg-white text-[#2D333A]">
+      <main className="min-h-screen overflow-x-hidden bg-white text-[#2D333A]">
         <StoreInfoHeader
           storeId={storeId}
           store={store}
@@ -502,7 +502,7 @@ export default function StoreInfoPage({ kind }: { kind: PageKind }) {
   }
 
   return (
-    <main className="min-h-screen bg-[#F8F9F8] text-[#111827]">
+    <main className="min-h-screen overflow-x-hidden bg-[#F8F9F8] text-[#111827]">
       <header className="border-b border-[#E8E8E8] bg-white">
         <div className="mx-auto flex max-w-4xl items-center justify-between px-4 py-4 md:px-6">
           <Link
