@@ -22,7 +22,7 @@ function FoodCard({ item }: { item: FoodItem }) {
   return (
     <>
       <article
-        className={`group cursor-pointer ${isUnavailable ? "opacity-60" : ""}`}
+        className={`group min-w-0 cursor-pointer ${isUnavailable ? "opacity-60" : ""}`}
         role="button"
         tabIndex={0}
         onClick={() => setModalOpen(true)}
@@ -52,21 +52,21 @@ function FoodCard({ item }: { item: FoodItem }) {
         </div>
 
         <div className="px-0.5 pt-3">
-          <h3 className="line-clamp-1 text-sm font-semibold text-[#111827] sm:text-base">
+          <h3 className="min-w-0 break-words line-clamp-1 text-sm font-semibold text-[#111827] sm:text-base">
             {item.name}
           </h3>
           {item.description && (
-            <p className="mt-1 line-clamp-2 text-xs leading-5 text-[#71717A] sm:text-sm">
+            <p className="mt-1 min-w-0 break-words line-clamp-2 text-xs leading-5 text-[#71717A] sm:text-sm">
               {item.description}
             </p>
           )}
-          <div className="mt-2 flex items-baseline gap-1.5">
+          <div className="mt-2 flex min-w-0 items-baseline gap-1.5">
             <span className="text-xs text-[#71717A]">From</span>
-            <span className="text-sm font-bold text-[#111827] sm:text-base">
+            <span className="min-w-0 text-sm font-bold text-[#111827] sm:text-base">
               {price.price === null ? "-" : formatStoreCurrency(price.price)}
             </span>
             {price.originalPrice != null && price.price != null && price.originalPrice > price.price && (
-              <span className="text-xs text-[#71717A] line-through">{formatStoreCurrency(price.originalPrice)}</span>
+              <span className="min-w-0 text-xs text-[#71717A] line-through">{formatStoreCurrency(price.originalPrice)}</span>
             )}
           </div>
         </div>
@@ -79,7 +79,7 @@ function FoodCard({ item }: { item: FoodItem }) {
 
 function FoodCardSkeleton() {
   return (
-    <div className="animate-pulse">
+    <div className="min-w-0 animate-pulse">
       <div className="aspect-[1.12/1] rounded-2xl bg-gray-100" />
       <div className="space-y-2 px-0.5 pt-3">
         <div className="h-4 w-3/4 rounded bg-gray-100" />
@@ -102,7 +102,7 @@ export default function FoodProductGrid({
 
   if (isLoading) {
     return (
-      <div className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 xl:grid-cols-4">
+      <div className="grid w-full min-w-0 grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 xl:grid-cols-4">
         {Array.from({ length: 8 }).map((_, index) => (
           <FoodCardSkeleton key={index} />
         ))}
@@ -123,7 +123,7 @@ export default function FoodProductGrid({
   }
 
   return (
-    <div className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 xl:grid-cols-4">
+    <div className="grid w-full min-w-0 grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 xl:grid-cols-4">
       {filtered.map((item) => (
         <FoodCard key={item.uid} item={item} />
       ))}
