@@ -1223,7 +1223,7 @@ function V2RetailStorefront({
                 </div>
               ) : (
                 <>
-                  <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
+                  <div className="grid w-full min-w-0 grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
                     {paginatedProducts.map((product) => (
                       <RetailProductCard
                         key={product.id}
@@ -1316,9 +1316,9 @@ function RetailProductCard({
     <Link
       href={`/storefront/${storeId}/product/${product.id}`}
       onClick={() => sessionStorage.setItem(`storefront_product_${storeId}_${product.id}`, JSON.stringify(product))}
-      className="group block"
+      className="group block min-w-0"
     >
-      <div className="overflow-hidden bg-white">
+      <div className="min-w-0 overflow-hidden bg-white">
         <div className="relative aspect-[0.88] overflow-hidden bg-[#F3F1ED]">
           <Image
             src={product.product_images[0] || Banner}
@@ -1344,17 +1344,17 @@ function RetailProductCard({
           </button>
         </div>
         <div className="pt-4">
-          <p className="line-clamp-2 text-base leading-snug text-[#111827]">
+          <p className="min-w-0 break-words line-clamp-2 text-base leading-snug text-[#111827]">
             {product.product_name}
           </p>
-          <div className="mt-2">
+          <div className="mt-2 min-w-0">
             <p className="text-sm font-bold text-[#111827]">{product.branch_price_varies && <span className="mr-1 font-normal text-[#6B7280]">From</span>}{formatStoreCurrency(product.product_price)}</p>
-            {Number(product.discount_amount || 0) > 0 && <div className="mt-0.5 flex items-center gap-2 text-xs text-[#777]">
+            {Number(product.discount_amount || 0) > 0 && <div className="mt-0.5 flex min-w-0 items-center gap-2 text-xs text-[#777]">
               <span className="line-through">{formatStoreCurrency(product.original_product_price ?? product.product_price + Number(product.discount_amount))}</span>
               <span>-{formatStoreCurrency(Number(product.discount_amount))}</span>
             </div>}
           </div>
-          <span className="mt-2 inline-block border-b border-[#D1D5DB] pb-1 text-sm text-[#555]">
+          <span className="mt-2 inline-block min-w-0 break-words border-b border-[#D1D5DB] pb-1 text-sm text-[#555]">
             {product.product_quantity === 0 ? "Sold out" : hasVariants ? "Select options" : "View product"}
           </span>
         </div>
@@ -1483,7 +1483,7 @@ function V2FoodStorefront({
               </div>
             </div>
 
-            <div className="mt-7 grid gap-7 lg:grid-cols-[190px_1fr]">
+            <div className="mt-7 grid min-w-0 gap-7 lg:grid-cols-[190px_1fr]">
               <aside className="lg:block">
                 <div className="flex gap-2 overflow-x-auto pb-1 lg:sticky lg:top-24 lg:block lg:space-y-2 lg:overflow-visible">
                   {["All meals", ...categories].map((category) => (
@@ -1498,13 +1498,13 @@ function V2FoodStorefront({
                 </div>
               </aside>
 
-              <div>
+              <div className="min-w-0">
                 <div className="mb-6 flex flex-col gap-3 border-b border-[#ECECEC] pb-5 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <h2 className="text-xl font-semibold">{activeCategory}</h2>
                     {searchQuery && <p className="mt-1 text-sm text-[#71717A]">Showing results for “{searchQuery}”</p>}
                   </div>
-                  <div className="relative w-full sm:w-80">
+                  <div className="relative w-full min-w-0 sm:w-80">
                     <ProductSearch value={searchQuery} onChange={setSearchQuery} items={foodSearchItems} />
                   </div>
                 </div>
