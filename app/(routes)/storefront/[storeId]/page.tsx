@@ -3,6 +3,7 @@
 
 import Image from "next/image";
 import { currentBranchSelection, foodBranchProducts, retailBranchProducts, selectedBranch, previewBranches } from "@/lib/branch-preview";
+import { DEMO_DATA_ENABLED } from "@/lib/demo-data";
 import Link from "next/link";
 import React, { useState, useEffect, useRef } from "react";
 import { useParams } from "next/navigation";
@@ -24,15 +25,17 @@ import type { StoreAvailabilityEntry } from "@/hooks/useStoreAvailability";
 import { useStoreAvailability } from "@/hooks/useStoreAvailability";
 import { FoodItem } from "@/lib/mockdata";
 import {
+  isMockEventStorefront,
   isMockFoodStorefront,
   isMockRetailStorefront,
+  mockEventStoreDetails,
   mockFoodStoreDetails,
   mockRetailProducts,
   mockRetailStoreDetails,
   mockStorefrontFoodItems,
   mockStoreReviews,
 } from "@/lib/storefront-mock";
-import { Event } from "@/lib/events-data";
+import { Event, getPublishedEvents } from "@/lib/events-data";
 import PaystackLogo from "@/components/svgIcons/PaystackLogo";
 import {
   CalendarDays,
@@ -1609,6 +1612,7 @@ function V2FoodStorefront({
 // ─── Event Storefront (Tix Africa inspired) ───────────────────────────────────
 
 function V2EventStorefront({
+  storeId,
   storeDetails,
   searchQuery,
   setSearchQuery,
@@ -2142,9 +2146,9 @@ function V2EventStorefront({
                 <section className="mt-10">
                   <div className="mb-4 flex items-center justify-between">
                     <h2 className="text-base font-bold">Other Events</h2>
-                    <button className="flex items-center gap-1 text-xs font-semibold text-[var(--store-primary)] hover:underline">
+                    <Link href={`/storefront/${encodeURIComponent(storeId)}/events`} className="flex items-center gap-1 text-xs font-semibold text-[var(--store-primary)] hover:underline">
                       See all <ArrowRight className="h-3 w-3" />
-                    </button>
+                    </Link>
                   </div>
                   <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                     {otherEvents.slice(0, 3).map((event) => {
@@ -2306,9 +2310,10 @@ function Page() {
     (!isCheckingSubscription && hasActiveSubscription && hasAvailability && !isOpen);
 
   const { addToCart } = useCart();
-  const isMockRetailStore = isMockRetailStorefront(storeId);
-  const isMockFoodStore = isMockFoodStorefront(storeId);
-  const isMockStore = isMockRetailStore || isMockFoodStore;
+  const isMockRetailStore = isMockRetailStorefront(storeId) && DEMO_DATA_ENABLED;
+  const isMockFoodStore = isMockFoodStorefront(storeId) && DEMO_DATA_ENABLED;
+  const isMockEventStore = isMockEventStorefront(storeId) && DEMO_DATA_ENABLED;
+  const isMockStore = isMockRetailStore || isMockFoodStore || isMockEventStore;
 
   useEffect(() => {
     const handleBranchChange = ((event: globalThis.Event) => {
@@ -2335,7 +2340,7 @@ function Page() {
       setError(null);
       try {
         if (isMockStore) {
-          const details = isMockFoodStore ? mockFoodStoreDetails : mockRetailStoreDetails;
+          const details = isMockFoodStore ? mockFoodStoreDetails : isMockEventStore ? mockEventStoreDetails : mockRetailStoreDetails;
           const branch = previewBranches.find(branch => branch.id === selectedBranch(storeId))
             || previewBranches.find(branch => branch.isDefault)
             || previewBranches[0];
@@ -2343,7 +2348,7 @@ function Page() {
           setStoreCurrency(storeId, mockDetails.metadata);
           setStoreDetails(mockDetails);
           setStoreReviews(mockStoreReviews);
-          setListings(isMockFoodStore ? mockStorefrontFoodItems.length : mockRetailProducts.length);
+          setListings(isMockFoodStore ? mockStorefrontFoodItems.length : isMockEventStore ? getPublishedEvents().length : mockRetailProducts.length);
           setRatings(4.8);
           setVendorId(details.vendor_id);
           document.cookie = `vendor_id=${details.vendor_id}; path=/; max-age=${30 * 24 * 60 * 60}; SameSite=Lax`;
@@ -2388,10 +2393,17 @@ function Page() {
       }
     };
     fetchStoreData();
-  }, [isMockFoodStore, isMockStore, storeId]);
+  }, [isMockFoodStore, isMockEventStore, isMockStore, storeId]);
 
   useEffect(() => {
     if (!storeId || !isTicketBusinessType(storeDetails?.metadata?.v2?.business_type || storeDetails?.business_type)) return;
+    if (isMockEventStore) {
+      setTicketEvents(getPublishedEvents());
+      setListings(getPublishedEvents().length);
+      setIsLoadingEvents(false);
+      setEventsError(null);
+      return;
+    }
     let cancelled = false;
     const loadEvents = async () => {
       setIsLoadingEvents(true);
@@ -2418,7 +2430,7 @@ function Page() {
     };
     void loadEvents();
     return () => { cancelled = true; };
-  }, [storeId, storeDetails?.business_type, storeDetails?.metadata?.v2?.business_type]);
+  }, [storeId, storeDetails?.business_type, storeDetails?.metadata?.v2?.business_type, isMockEventStore]);
 
   useEffect(() => {
     const businessType = storeDetails?.metadata?.v2?.business_type || storeDetails?.business_type;

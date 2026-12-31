@@ -12,6 +12,7 @@ import { format } from "date-fns";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Event, getEventById } from "@/lib/events-data";
+import { DEMO_DATA_ENABLED } from "@/lib/demo-data";
 import { TicketSelection } from "./_components/TicketSelection";
 
 function getEventDates(event: Event): string[] {
@@ -33,6 +34,7 @@ export default async function EventDetailPage({
   params: Promise<{ eventId: string }>;
 }) {
   const { eventId } = await params;
+  if (!DEMO_DATA_ENABLED) notFound();
   const event = getEventById(eventId);
 
   if (!event || event.status !== "published") {

@@ -1,7 +1,11 @@
+import { notFound } from "next/navigation";
 import { EventsList } from "./_components/EventCard";
 import { getPublishedEvents } from "@/lib/events-data";
+import { DEMO_DATA_ENABLED } from "@/lib/demo-data";
 
 export default function EventsPage() {
+  if (!DEMO_DATA_ENABLED) notFound();
+
   const events = getPublishedEvents();
 
   return (

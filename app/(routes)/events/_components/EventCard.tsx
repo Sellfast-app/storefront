@@ -12,6 +12,7 @@ export function EventCard({ event }: EventCardProps) {
   const start = new Date(event.startDate);
   const end = new Date(event.endDate);
   const isMultiDay = start.toDateString() !== end.toDateString();
+  const timeRange = event.startTime && event.endTime ? `${event.startTime} - ${event.endTime}` : event.startTime || "";
   const paidTickets = event.tickets.filter((ticket) => ticket.type === "paid");
   const lowestPaidTicket = paidTickets.reduce<number | null>((lowest, ticket) => {
     const price = ticket.price ?? 0;
@@ -65,12 +66,10 @@ export function EventCard({ event }: EventCardProps) {
                   <span className="opacity-80"> - {format(end, "dd MMM yyyy")}</span>
                 )}
               </span>
-              {event.startDate !== event.endDate && (
+              {timeRange && (
                 <>
                   <span className="opacity-60">•</span>
-                  <span className="opacity-80">
-                    {format(start, "HH:mm")} - {format(end, "HH:mm")}
-                  </span>
+                  <span className="opacity-80">{timeRange}</span>
                 </>
               )}
             </div>
