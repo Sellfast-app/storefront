@@ -15,6 +15,20 @@ const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:3
 const ORG_CODE = "39fda25f3410a85a0fe5e2a2d81ac2c7d8c8694bf43304fe0db413e6494f024b";
 
 export async function middleware(request: NextRequest) {
+  if (
+    process.env.NEXT_PUBLIC_ENABLE_DEMO_DATA !== "true" &&
+    request.nextUrl.pathname.startsWith("/storefront/mock")
+  ) {
+    return new NextResponse("Not found", { status: 404 });
+  }
+
+  if (
+    process.env.NEXT_PUBLIC_ENABLE_DEMO_DATA !== "true" &&
+    (request.nextUrl.pathname === "/events" || request.nextUrl.pathname.startsWith("/events/"))
+  ) {
+    return new NextResponse("Not found", { status: 404 });
+  }
+
   const hostname = (request.headers.get("host") || "").split(":")[0].toLowerCase();
   const suffix = ".swiftree.app";
 
@@ -23,6 +37,7 @@ export async function middleware(request: NextRequest) {
       hostname === "swiftree.app" ||
       hostname === "www.swiftree.app" ||
       hostname === "localhost" ||
+      hostname === "127.0.0.1" ||
       hostname === "vercel.app" ||
       hostname.endsWith(".vercel.app")
     ) return NextResponse.next();
