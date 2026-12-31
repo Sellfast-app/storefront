@@ -1,4 +1,4 @@
-import { isMockEventStorefront, isMockFoodStorefront, isMockRetailStorefront, mockRetailProducts, mockStorefrontFoodItems } from "./storefront-mock";
+import { isMockFoodStorefront, isMockRetailStorefront, mockRetailProducts, mockStorefrontFoodItems } from "./storefront-mock";
 import { DEMO_DATA_ENABLED } from "./demo-data";
 
 export const previewBranches = [
@@ -6,8 +6,13 @@ export const previewBranches = [
   { id: "lagos", name: "Lagos", address: "Ikeja, Lagos", isDefault: false },
 ] as const;
 export type BranchId = typeof previewBranches[number]["id"];
+export const isTicketOrEventBusinessType = (businessType?: string) => {
+  const normalized = businessType?.toLowerCase() || "";
+  return normalized.includes("ticket") || normalized.includes("event");
+};
+
 export const supportsBranches = (storeId: string) =>
-  DEMO_DATA_ENABLED && (isMockFoodStorefront(storeId) || isMockRetailStorefront(storeId) || isMockEventStorefront(storeId));
+  DEMO_DATA_ENABLED && (isMockFoodStorefront(storeId) || isMockRetailStorefront(storeId));
 export const branchKey = (storeId: string) => "swiftree:branch:" + storeId;
 export const validBranch = (value: string | null): value is BranchId => previewBranches.some(branch => branch.id === value);
 export function resolveBranch(requested: string | null, remembered: string | null): BranchId | "all" {

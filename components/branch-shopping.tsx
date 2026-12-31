@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { MapPin } from "lucide-react";
 import { useCart } from "@/context/CartContext";
-import { branchKey, previewBranches, supportsBranches } from "@/lib/branch-preview";
+import { branchKey, previewBranches, supportsBranches, isTicketOrEventBusinessType } from "@/lib/branch-preview";
+import { isMockEventStorefront } from "@/lib/storefront-mock";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
@@ -23,6 +24,36 @@ export default function BranchShopping({ children }: { children: React.ReactNode
     let cancelled = false;
     const initialize = async () => {
       try {
+        if (isMockEventStorefront(storeId)) {
+          setBranches([]);
+          setBranch("");
+          setError("");
+          setReady(true);
+          return;
+        }
+
+        let businessType = "";
+        if (!isDemoStore) {
+          try {
+            const storeResponse = await fetch(`/api/stores/${encodeURIComponent(storeId)}`, { cache: "no-store" });
+            if (storeResponse.ok) {
+              const storeResult = await storeResponse.json();
+              const details = storeResult?.data?.storeDetails;
+              businessType = details?.metadata?.v2?.business_type || details?.business_type || "";
+            }
+          } catch {
+            // Fall through to the normal branch fetch below.
+          }
+        }
+
+        if (isTicketOrEventBusinessType(businessType)) {
+          setBranches([]);
+          setBranch("");
+          setError("");
+          setReady(true);
+          return;
+        }
+
         const options: Array<{ id: string; name: string; address: string; is_default_online?: boolean }> = isDemoStore
           ? previewBranches.map(option => ({ ...option, is_default_online: option.isDefault }))
           : await fetch(`/api/stores/${encodeURIComponent(storeId)}/branches`, { cache: "no-store" })
@@ -90,7 +121,16 @@ export default function BranchShopping({ children }: { children: React.ReactNode
     } catch { setError("Unable to switch branch. Please try again."); }
   };
   if (!ready) return <div className="p-6"><div className="h-16 animate-pulse bg-gray-100" aria-label="Loading branch" /></div>;
-  if (error && !isDemoStore) return <div className="mx-auto max-w-3xl px-4 py-16 text-center"><h2 className="text-lg font-semibold">Store locations unavailable</h2><p role="alert" className="mt-2 text-sm text-gray-600">We couldn&apos;t load current branch availability and pricing. Please try again.</p><Button className="mt-4 bg-[#005B14] text-white" onClick={() => window.location.reload()}>Try again</Button></div>;
+  if (error && !isDemoStore) {
+    return (
+      <>
+        <div className="border-b bg-amber-50 px-4 py-2 text-center text-xs text-amber-800" role="alert">
+          Branch information is temporarily unavailable. Showing store-level content.
+        </div>
+        {children}
+      </>
+    );
+  }
   if (!branches.length) return <>{children}</>;
   return <>
     <div className="border-b bg-white px-4 py-3 text-[#111827]">
